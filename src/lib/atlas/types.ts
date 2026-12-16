@@ -46,6 +46,8 @@ export type CountyLayer = LayerBase & {
   colorBy?: "value" | "category";
   outline?: boolean;
   outlineColor?: string;
+  /** Projected SVG path of the real boundary. County strokes are only a fallback. */
+  outlinePath?: string;
   matchedRows: number;
   unmatchedRows: number;
   rowCount: number;

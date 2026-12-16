@@ -4,6 +4,7 @@ import { byFips, placed, projectPoint, STATE_NAME } from "@/lib/atlas/geo";
 import { parseNumber } from "@/lib/atlas/parse";
 import { lookupZip, zip5 } from "@/lib/atlas/zips";
 import { parseWktPolygons, polygonContains } from "@/lib/atlas/wkt";
+import { pathForPolygons } from "@/lib/atlas/territory-path";
 import type {
   Agg,
   AtlasLayer,
@@ -472,6 +473,7 @@ function coverCounties(
 ): { layers: AtlasLayer[]; error: string | null; learned: Record<string, string> } {
   const categories: Record<string, string> = {};
   const values: Record<string, number> = {};
+  const paths: string[] = [];
   let empty = 0;
   for (const row of rows) {
     const name = (row[draft.nameCol] || row[draft.labelCol] || "").trim();
@@ -485,6 +487,8 @@ function coverCounties(
       empty += 1;
       continue;
     }
+    const drawn = pathForPolygons(polygons);
+    if (drawn) paths.push(drawn);
     let hits = 0;
     for (const county of placed) {
       if (categories[county.fips]) continue;
@@ -521,6 +525,7 @@ function coverCounties(
     colorBy: "category",
     outline: true,
     outlineColor: layerColor(draft.name),
+    outlinePath: paths.join("") || undefined,
     matchedRows: Object.keys(categories).length,
     unmatchedRows: empty,
     rowCount: rows.length,

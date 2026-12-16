@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Gap } from "@/lib/atlas/gap";
 import { bundledLayers, bundledRosters, LMS_KEY } from "@/lib/atlas/lms";
+import { bundledTerritoryCategories } from "@/lib/atlas/territory-path";
 import { forgetRoster, keepStaged, rememberRosters, restoreRosters } from "@/lib/atlas/roster";
 import { sampleCountyLayer, samplePinLayer } from "@/lib/atlas/sample";
 import type { Agg, AtlasLayer, ClassMode, CountyLayer, PinIcon, RampId } from "@/lib/atlas/types";
@@ -91,8 +92,19 @@ export function shownPaint(layers: AtlasLayer[], paintId: string | null): County
   return layers.find((layer): layer is CountyLayer => layer.kind === "counties" && layer.id === id);
 }
 
+function repairTerritories(layers: AtlasLayer[]): AtlasLayer[] {
+  const categories = bundledTerritoryCategories();
+  const values: Record<string, number> = {};
+  for (const fips of Object.keys(categories)) values[fips] = 1;
+  const count = Object.keys(categories).length;
+  return layers.map((layer) => {
+    if (layer.kind !== "counties" || layer.id !== "lms-territories") return layer;
+    return { ...layer, categories, values, matchedRows: count, unmatchedRows: 0 };
+  });
+}
+
 function freshSample(): Persisted {
-  const layers = bundledLayers();
+  const layers = repairTerritories(bundledLayers());
   return {
     layers,
     paintId: "lms-active",
@@ -179,7 +191,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       }
       set({
         ...saved,
-        layers: bundledLayers(),
+        layers: repairTerritories(bundledLayers()),
         paintId: "lms-active",
         focusId: "lms-active",
         notice: null,
@@ -198,7 +210,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       set({ hydrated: true, notice: null });
       return;
     }
-    const sole = soleGradient(saved.layers, saved.paintId);
+    const sole = soleGradient(repairTerritories(saved.layers), saved.paintId);
     set({
       ...saved,
       layers: sole.layers,
