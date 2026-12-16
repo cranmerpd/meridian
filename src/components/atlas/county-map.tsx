@@ -142,7 +142,6 @@ export function CountyMap() {
   }, [layers]);
 
   const pinLayers = layers.filter((layer): layer is PinLayer => layer.kind === "pins" && layer.visible);
-  const showPins = view.k >= 2.4;
 
   const zipDots = useMemo(() => {
     if (!paint || paint.outline || view.k < 2 || !hasRoster(paint.id)) return [];
@@ -400,8 +399,7 @@ export function CountyMap() {
               vectorEffect="non-scaling-stroke"
             />
           ) : null}
-          {showPins
-            ? pinLayers.map((layer) => {
+          {pinLayers.map((layer) => {
             const color = colorForName(layer.name, layer.pinColor);
             const icon = iconForName(layer.name, layer.icon);
             return (
@@ -413,8 +411,7 @@ export function CountyMap() {
                 ))}
               </g>
             );
-          })
-            : null}
+          })}
           {showLabels && view.k >= 1.6
             ? stateLabels.map((label) => (
                 <g key={label.usps} transform={`translate(${label.x} ${label.y}) scale(${1 / view.k})`}>
@@ -471,11 +468,6 @@ export function CountyMap() {
             gap={gap}
             values={shown}
           />
-          {pinLayers.length > 0 && !showPins ? (
-            <p className="pointer-events-none w-fit rounded-card border border-line bg-surface px-3 py-2 text-xs text-muted shadow-float">
-              Zoom in to see {pinLayers.reduce((sum, layer) => sum + layer.pins.length, 0).toLocaleString()} pins
-            </p>
-          ) : null}
         </div>
         <div className="pointer-events-auto flex items-center gap-2 self-end rounded-card border border-line bg-surface px-3 py-2 shadow-float">
           <label className="flex items-center gap-2 text-xs text-muted">
