@@ -23,7 +23,6 @@ import type { AtlasLayer, CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
 import { lookupZip } from "@/lib/atlas/zips";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { CITIES } from "@/lib/atlas/cities";
-import interstates from "@/data/interstates.json";
 import { cn } from "@/lib/cn";
 
 function lightness(color: string): number {
@@ -472,17 +471,6 @@ export function CountyMap() {
       >
         <rect width={MAP_W} height={MAP_H} fill="var(--color-field)" />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          <path
-            d={interstates.d}
-            fill="none"
-            stroke="var(--color-road)"
-            strokeWidth={1.05}
-            strokeDasharray={`${1.5 / view.k} ${2.1 / view.k}`}
-            vectorEffect="non-scaling-stroke"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            pointerEvents="none"
-          />
           {shapeList && borders ? (
             <CountyShapes
               shapes={shapeList}

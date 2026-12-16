@@ -12,7 +12,6 @@
   --color-line: #d5cdc2;
   --color-county-line: #b7ad9f;
   --color-state-line: #7d756b;
-  --color-road: #6d8496;
   --color-guide: #c2b8aa;
   --color-quiet: #b7ab9c;
   --color-ring: #5c5146;
@@ -31,7 +30,6 @@ html[data-theme="dark"] {
   --color-line: #3c362e;
   --color-county-line: #6a6158;
   --color-state-line: #b7aea2;
-  --color-road: #93a8b8;
   --color-guide: #5a5146;
   --color-quiet: #6a6156;
   --color-ring: #e4d5c3;
