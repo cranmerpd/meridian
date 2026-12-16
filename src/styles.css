@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --color-paper: #efeae2;
+  --color-field: #e4ddd2;
+  --color-surface: #f7f4ee;
+  --color-ink: #1c1915;
+  --color-muted: #6e675e;
+  --color-line: #d5cdc2;
+  --color-guide: #c2b8aa;
+  --color-quiet: #b7ab9c;
+  --color-accent: #0e6b68;
+  --color-accent-ink: #f3faf9;
+  --radius-card: 0.875rem;
+  --shadow-float: 0 16px 40px rgb(28 25 21 / 0.12);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 30%, white);
+  }
+
+  .field {
+    height: 2.75rem;
+    width: 100%;
+    border-radius: 0.5rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-paper);
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
+    color: var(--color-ink);
+  }
+
+  .field:focus {
+    outline: 2px solid color-mix(in srgb, var(--color-accent) 55%, white);
+    outline-offset: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}

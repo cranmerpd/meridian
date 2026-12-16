@@ -1,0 +1,64 @@
+export type RampId = "tide" | "ink" | "copper" | "pine";
+
+export type ClassMode = "continuous" | "quantile" | "equal";
+
+export type Agg = "sum" | "avg" | "count" | "max";
+
+export type County = {
+  fips: string;
+  name: string;
+  state: string;
+  lat: number;
+  lon: number;
+};
+
+export type PlacedCounty = County & { x: number; y: number };
+
+export type Pin = {
+  id: string;
+  lat: number;
+  lon: number;
+  x: number;
+  y: number;
+  label: string;
+  value: number | null;
+};
+
+type LayerBase = {
+  id: string;
+  name: string;
+  visible: boolean;
+  fileName: string;
+  createdAt: number;
+  ramp: RampId;
+  issues: string[];
+};
+
+export type CountyLayer = LayerBase & {
+  kind: "counties";
+  values: Record<string, number>;
+  matchedRows: number;
+  unmatchedRows: number;
+  rowCount: number;
+  agg: Agg;
+  valueLabel: string;
+  mode: ClassMode;
+  classes: 5 | 7;
+};
+
+export type PinLayer = LayerBase & {
+  kind: "pins";
+  pins: Pin[];
+  skipped: number;
+  offMap: number;
+  valueLabel: string;
+};
+
+export type AtlasLayer = CountyLayer | PinLayer;
+
+export type TableSheet = {
+  name: string;
+  rows: Record<string, string>[];
+};
+
+export type DrawMode = "counties" | "pins" | "both";
