@@ -68,7 +68,7 @@ const Dots = memo(function Dots({
         return (
           <g key={county.fips} opacity={dotOpacity}>
             {ring.lit ? (
-              <circle cx={county.x} cy={county.y} r={radius * 2.05} fill={ring.color} />
+              <circle cx={county.x} cy={county.y} r={radius * 1.28} fill={ring.color} />
             ) : null}
             <circle
               cx={county.x}
@@ -76,20 +76,9 @@ const Dots = memo(function Dots({
               r={radius}
               fill={fills[index]}
               stroke={ring.lit ? "var(--color-paper)" : ring.color}
-              strokeWidth={ring.lit ? Math.max(2.4, radius * zoom * 0.16) : Math.max(1.35, radius * zoom * 0.12)}
+              strokeWidth={ring.lit ? Math.max(1.25, radius * zoom * 0.08) : Math.max(1.15, radius * zoom * 0.1)}
               vectorEffect="non-scaling-stroke"
             />
-            {ring.lit ? (
-              <circle
-                cx={county.x}
-                cy={county.y}
-                r={radius * 1.62}
-                fill="none"
-                stroke={ring.color}
-                strokeWidth={Math.max(4, radius * zoom * 0.5)}
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
           </g>
         );
       })}
