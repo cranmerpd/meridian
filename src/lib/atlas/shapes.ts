@@ -1,9 +1,11 @@
 import * as d3 from "d3-geo";
-import { feature } from "topojson-client";
+import { feature, mesh } from "topojson-client";
 import { byFips, projection } from "@/lib/atlas/geo";
 
 export type CountyShape = { fips: string; d: string };
+export type CountyBorders = { counties: string; states: string };
 
+type Geom = { id?: string | number };
 type CountyFeature = {
   id?: string | number;
   geometry: object | null;
@@ -13,17 +15,22 @@ type CountyFeature = {
 const geoContains = (d3 as unknown as { geoContains: (feature: object, point: [number, number]) => boolean }).geoContains;
 
 let shapes: CountyShape[] | null = null;
+let borders: CountyBorders | null = null;
 let features: CountyFeature[] | null = null;
 let loading: Promise<void> | null = null;
 
 export function ensureCountyShapes(): Promise<void> {
-  if (shapes) return Promise.resolve();
+  if (shapes && borders) return Promise.resolve();
   if (!loading) loading = load();
   return loading;
 }
 
 export function countyShapes(): CountyShape[] | null {
   return shapes;
+}
+
+export function countyBorders(): CountyBorders | null {
+  return borders;
 }
 
 export function countyAt(lon: number, lat: number): string | null {
@@ -38,25 +45,43 @@ export function countyAt(lon: number, lat: number): string | null {
   return null;
 }
 
+function stateOf(geom: Geom | null | undefined): string | null {
+  if (!geom || geom.id == null) return null;
+  return String(geom.id).padStart(5, "0").slice(0, 2);
+}
+
 async function load(): Promise<void> {
   const mod = (await import("@/data/counties-10m.json")) as {
-    default: { objects: { counties: object } };
+    default: { objects: { counties: { geometries: Geom[] } } };
   };
-  const collection = feature(mod.default, mod.default.objects.counties);
+  const kept = mod.default.objects.counties.geometries.filter((geom) => {
+    const fips = geom.id == null ? "" : String(geom.id).padStart(5, "0");
+    return byFips.has(fips);
+  });
+  const subset = { type: "GeometryCollection", geometries: kept };
+  const collection = feature(mod.default, subset);
   const path = d3.geoPath(projection);
+  const boundsOf = (d3 as unknown as { geoBounds: (feature: object) => [[number, number], [number, number]] }).geoBounds;
   const nextShapes: CountyShape[] = [];
   const nextFeatures: CountyFeature[] = [];
   for (const item of collection.features) {
     const fips = String(item.id ?? "").padStart(5, "0");
-    if (!byFips.has(fips)) continue;
     const d = path(item as never);
     if (!d) continue;
-    const [[west, south], [east, north]] = (
-      d3 as unknown as { geoBounds: (feature: object) => [[number, number], [number, number]] }
-    ).geoBounds(item as never);
+    const [[west, south], [east, north]] = boundsOf(item as never);
     nextShapes.push({ fips, d });
     nextFeatures.push({ ...item, bbox: [west, south, east, north] });
   }
+  const countyLines = mesh(mod.default, subset, (a, b) => {
+    const left = stateOf(a);
+    const right = stateOf(b);
+    return Boolean(left && right && left === right);
+  });
+  const stateLines = mesh(mod.default, subset, (a, b) => stateOf(a) !== stateOf(b));
   shapes = nextShapes;
   features = nextFeatures;
+  borders = {
+    counties: path(countyLines as never) ?? "",
+    states: path(stateLines as never) ?? "",
+  };
 }

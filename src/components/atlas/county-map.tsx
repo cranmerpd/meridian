@@ -12,10 +12,9 @@ import {
   placed,
   projectPoint,
   stateLabels,
-  statePaths,
   unproject,
 } from "@/lib/atlas/geo";
-import { countyAt, countyShapes, ensureCountyShapes, type CountyShape } from "@/lib/atlas/shapes";
+import { countyAt, countyBorders, countyShapes, ensureCountyShapes, type CountyBorders, type CountyShape } from "@/lib/atlas/shapes";
 import { countyLabel } from "@/lib/atlas/join";
 import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
@@ -35,71 +34,27 @@ function lightness(color: string): number {
 
 type Ring = { color: string; opacity: number; lit: boolean };
 
-const Dots = memo(function Dots({
-  fills,
-  rings,
-  radius,
-  zoom,
-  fillOpacity,
-}: {
-  fills: string[];
-  rings: Ring[];
-  radius: number;
-  zoom: number;
-  fillOpacity: number;
-}) {
-  const order = placed
-    .map((_, index) => index)
-    .sort((a, b) => {
-      const fillA = fills[a] ?? "";
-      const fillB = fills[b] ?? "";
-      const coloredA = fillA.startsWith("#");
-      const coloredB = fillB.startsWith("#");
-      if (coloredA !== coloredB) return coloredA ? 1 : -1;
-      const toneA = coloredA ? lightness(fillA) : rings[a]?.lit ? 0.4 : 0.8;
-      const toneB = coloredB ? lightness(fillB) : rings[b]?.lit ? 0.4 : 0.8;
-      return toneB - toneA;
-    });
-  return (
-    <g>
-      {order.map((index) => {
-        const county = placed[index];
-        const ring = rings[index];
-        if (!county || !ring) return null;
-        const dotOpacity = fillOpacity * (ring.lit ? ring.opacity : 1);
-        return (
-          <g key={county.fips} opacity={dotOpacity}>
-            {ring.lit ? (
-              <circle cx={county.x} cy={county.y} r={radius * 1.28} fill={ring.color} />
-            ) : null}
-            <circle
-              cx={county.x}
-              cy={county.y}
-              r={radius}
-              fill={fills[index]}
-              stroke={ring.lit ? "var(--color-paper)" : ring.color}
-              strokeWidth={ring.lit ? Math.max(1.25, radius * zoom * 0.08) : Math.max(1.15, radius * zoom * 0.1)}
-              vectorEffect="non-scaling-stroke"
-            />
-          </g>
-        );
-      })}
-    </g>
-  );
-});
+function shapeFill(fill: string | undefined): string {
+  if (!fill || !fill.startsWith("#")) return "transparent";
+  return fill;
+}
 
 const CountyShapes = memo(function CountyShapes({
   shapes,
+  borders,
   fills,
   rings,
   opacity,
   selectedFips,
+  showStates,
 }: {
   shapes: CountyShape[];
+  borders: CountyBorders;
   fills: string[];
   rings: Ring[];
   opacity: number;
   selectedFips: string | null;
+  showStates: boolean;
 }) {
   const indexOf = useMemo(() => {
     const map = new Map<string, number>();
@@ -111,19 +66,34 @@ const CountyShapes = memo(function CountyShapes({
     <g>
       {shapes.map((shape) => {
         const index = indexOf.get(shape.fips);
-        const fill = index == null ? "var(--color-quiet)" : fills[index];
+        const fill = shapeFill(index == null ? undefined : fills[index]);
         return (
           <path
             key={shape.fips}
             d={shape.d}
             fill={fill}
-            stroke="var(--color-line)"
-            strokeWidth={0.35}
-            vectorEffect="non-scaling-stroke"
-            opacity={opacity}
+            stroke="none"
+            opacity={fill === "transparent" ? 1 : opacity}
           />
         );
       })}
+      <path
+        d={borders.counties}
+        fill="none"
+        stroke="var(--color-line)"
+        strokeWidth={0.7}
+        vectorEffect="non-scaling-stroke"
+        strokeLinejoin="round"
+      />
+      <path
+        d={borders.states}
+        fill="none"
+        stroke="var(--color-ink)"
+        strokeOpacity={showStates ? 0.7 : 0.45}
+        strokeWidth={showStates ? 1.5 : 1.05}
+        vectorEffect="non-scaling-stroke"
+        strokeLinejoin="round"
+      />
       {shapes.map((shape) => {
         const index = indexOf.get(shape.fips);
         const ring = index == null ? undefined : rings[index];
@@ -169,11 +139,9 @@ export function CountyMap() {
   const view = useAtlas((state) => state.view);
   const setView = useAtlas((state) => state.setView);
   const select = useAtlas((state) => state.select);
-  const setDotScale = useAtlas((state) => state.setDotScale);
   const setShowStates = useAtlas((state) => state.setShowStates);
-  const asCounties = useAtlas((state) => state.asCounties);
-  const setAsCounties = useAtlas((state) => state.setAsCounties);
   const [shapeList, setShapeList] = useState<CountyShape[] | null>(null);
+  const [borders, setBorders] = useState<CountyBorders | null>(null);
 
   const [ready, setReady] = useState(false);
   const [tip, setTip] = useState<{ x: number; y: number; title: string; lines: string[] } | null>(
@@ -284,7 +252,7 @@ export function CountyMap() {
   }
 
   function pickCounty(mx: number, my: number) {
-    if (asCounties && shapeList) {
+    if (shapeList) {
       const point = unproject(mx, my);
       if (!point) return null;
       const fips = countyAt(point[0], point[1]);
@@ -325,15 +293,16 @@ export function CountyMap() {
   }, []);
 
   useEffect(() => {
-    if (!asCounties) return;
     let live = true;
     void ensureCountyShapes().then(() => {
-      if (live) setShapeList(countyShapes());
+      if (!live) return;
+      setShapeList(countyShapes());
+      setBorders(countyBorders());
     });
     return () => {
       live = false;
     };
-  }, [asCounties]);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -457,41 +426,17 @@ export function CountyMap() {
       >
         <rect width={MAP_W} height={MAP_H} fill="var(--color-field)" />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          {showStates && !(asCounties && shapeList)
-            ? statePaths.map((feature) => (
-                <path
-                  key={feature.usps}
-                  d={feature.d}
-                  fill="none"
-                  stroke="var(--color-guide)"
-                  strokeWidth={1}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))
-            : null}
-          {asCounties && shapeList ? (
+          {shapeList && borders ? (
             <CountyShapes
               shapes={shapeList}
+              borders={borders}
               fills={fills}
               rings={rings}
               opacity={paint?.opacity ?? 1}
               selectedFips={selectedFips}
+              showStates={showStates}
             />
-          ) : (
-            <Dots fills={fills} rings={rings} radius={radius} zoom={view.k} fillOpacity={paint?.opacity ?? 1} />
-          )}
-          {showStates && asCounties && shapeList
-            ? statePaths.map((feature) => (
-                <path
-                  key={feature.usps}
-                  d={feature.d}
-                  fill="none"
-                  stroke="var(--color-guide)"
-                  strokeWidth={1.4}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))
-            : null}
+          ) : null}
           {zipDots.length > 0 ? (
             <g>
               {[...zipDots]
@@ -509,7 +454,7 @@ export function CountyMap() {
               ))}
             </g>
           ) : null}
-          {selected && !(asCounties && shapeList) ? (
+          {selected && !shapeList ? (
             <circle
               cx={selected.x}
               cy={selected.y}
@@ -591,39 +536,6 @@ export function CountyMap() {
           />
         </div>
         <div className="pointer-events-auto flex items-center gap-2 self-end rounded-card border border-line bg-surface px-3 py-2 shadow-float">
-          <div className="pointer-events-auto flex overflow-hidden rounded-lg border border-line">
-            <button
-              type="button"
-              onClick={() => setAsCounties(false)}
-              aria-pressed={!asCounties}
-              className={cn("h-9 px-2 text-xs", !asCounties ? "bg-ink text-paper" : "text-muted")}
-            >
-              Dots
-            </button>
-            <button
-              type="button"
-              onClick={() => setAsCounties(true)}
-              aria-pressed={asCounties}
-              className={cn("h-9 px-2 text-xs", asCounties ? "bg-ink text-paper" : "text-muted")}
-            >
-              Counties
-            </button>
-          </div>
-          {asCounties ? null : (
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Dots
-            <input
-              type="range"
-              min={0.65}
-              max={1.7}
-              step={0.05}
-              value={dotScale}
-              aria-label="Dot size"
-              onChange={(event) => setDotScale(Number(event.target.value))}
-              className="h-1 w-20 accent-accent"
-            />
-          </label>
-          )}
           <label className="flex items-center gap-2 text-xs text-muted">
             Pins
             <input
