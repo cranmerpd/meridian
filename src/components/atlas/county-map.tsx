@@ -36,17 +36,9 @@ const Dots = memo(function Dots({ fills, radius }: { fills: string[]; radius: nu
   );
 });
 
-function pinColor(layer: PinLayer, pin: Pin): string {
-  if (pin.value == null) return RAMPS[layer.ramp].stops[2]!;
-  let min = Infinity;
-  let max = -Infinity;
-  for (const item of layer.pins) {
-    if (item.value == null) continue;
-    min = Math.min(min, item.value);
-    max = Math.max(max, item.value);
-  }
-  if (!Number.isFinite(min) || min === max) return RAMPS[layer.ramp].stops[2]!;
-  return mixStops(RAMPS[layer.ramp].stops, (pin.value - min) / (max - min));
+function pinFill(ramp: PinLayer["ramp"], value: number | null, min: number, max: number): string {
+  if (value == null || !Number.isFinite(min) || min === max) return RAMPS[ramp].stops[2]!;
+  return mixStops(RAMPS[ramp].stops, (value - min) / (max - min));
 }
 
 export function CountyMap() {
@@ -294,19 +286,28 @@ export function CountyMap() {
               vectorEffect="non-scaling-stroke"
             />
           ) : null}
-          {pinLayers.map((layer) => (
+          {pinLayers.map((layer) => {
+            let min = Infinity;
+            let max = -Infinity;
+            for (const pin of layer.pins) {
+              if (pin.value == null) continue;
+              if (pin.value < min) min = pin.value;
+              if (pin.value > max) max = pin.value;
+            }
+            return (
             <g key={layer.id}>
               {layer.pins.map((pin) => (
                 <g
                   key={pin.id}
                   transform={`translate(${pin.x} ${pin.y}) scale(${1 / view.k})`}
                 >
-                  <circle r={9} fill={pinColor(layer, pin)} stroke="var(--color-ink)" strokeWidth={1.25} />
+                  <circle r={9} fill={pinFill(layer.ramp, pin.value, min, max)} stroke="var(--color-ink)" strokeWidth={1.25} />
                   <circle r={3.2} fill="var(--color-surface)" />
                 </g>
               ))}
             </g>
-          ))}
+            );
+          })}
           {showLabels && view.k >= 1.6
             ? stateLabels.map((label) => (
                 <g key={label.usps} transform={`translate(${label.x} ${label.y}) scale(${1 / view.k})`}>

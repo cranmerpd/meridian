@@ -206,6 +206,16 @@ export type ColumnGuess = {
 const VALUE_HINT =
   /sale|revenue|amount|total|value|customer|account|qty|quantity|spend|order|score|demand|population|count|church|volume|units/;
 
+function valueRank(column: string): number {
+  const key = headerKey(column);
+  let rank = VALUE_HINT.test(key) ? 10 : 0;
+  if (/\bcy\b/.test(key)) rank += 8;
+  if (/\bly\b/.test(key)) rank -= 6;
+  if (/var|percent|%/.test(key)) rank -= 8;
+  if (/ytd/.test(key)) rank += 2;
+  return rank;
+}
+
 export function guessColumns(columns: string[], rows: Record<string, string>[]): ColumnGuess {
   const fipsCol = findHeader(columns, (key) =>
     /^(fips|geoid|geo id|county fips|county code|countyfips|fips code)$/.test(key),
@@ -224,7 +234,11 @@ export function guessColumns(columns: string[], rows: Record<string, string>[]):
   const lonCol = findHeader(columns, (key) => /^(lon|lng|long|longitude|x)$/.test(key));
   const zipCol = findHeader(columns, (key) => /^(zip|zip code|zipcode|postal|postal code|postcode)$/.test(key));
   const categoryCol = findHeader(columns, (key) => {
-    if (!/^(local market|market|territory|sales territory|category|group|banner|brand)$/.test(key)) {
+    if (
+      !/^(local market|market|territory|sales territory|category|group|banner|brand|grandparent name)$/.test(
+        key,
+      )
+    ) {
       return false;
     }
     return numericRatio(rows, columns.find((column) => headerKey(column) === key) ?? "") < 0.5;
@@ -234,6 +248,7 @@ export function guessColumns(columns: string[], rows: Record<string, string>[]):
     [fipsCol, countyCol, stateCol, latCol, lonCol, zipCol, categoryCol, leaderCol].filter(Boolean).map(headerKey),
   );
   const labelCol =
+    findHeader(columns, (key) => /^(customer name|account name|shipto name|header name)$/.test(key)) ||
     findHeader(
       columns,
       (key) =>
@@ -249,11 +264,7 @@ export function guessColumns(columns: string[], rows: Record<string, string>[]):
     if (/zip|postal|phone|fips/.test(key)) return false;
     return numericRatio(rows, column) >= 0.65;
   });
-  numeric.sort((a, b) => {
-    const ah = VALUE_HINT.test(headerKey(a)) ? 1 : 0;
-    const bh = VALUE_HINT.test(headerKey(b)) ? 1 : 0;
-    return bh - ah;
-  });
+  numeric.sort((a, b) => valueRank(b) - valueRank(a));
   const valueCol = numeric[0] ?? "";
   const pinValueCol = valueCol;
   const canCounties = Boolean(fipsCol || countyCol || zipCol);
@@ -455,7 +466,12 @@ export function buildLayers(
       values,
       categories: Object.keys(categories).length > 0 ? categories : undefined,
       details: Object.keys(details).length > 0 ? details : undefined,
-      colorBy: new Set(Object.values(categories)).size >= 3 ? "category" : "value",
+      colorBy:
+        draft.valueCol && /sale|revenue|spend|amount/.test(headerKey(draft.valueCol))
+          ? "value"
+          : new Set(Object.values(categories)).size >= 3
+            ? "category"
+            : "value",
       matchedRows: matched,
       unmatchedRows: unmatched,
       rowCount: rows.length,

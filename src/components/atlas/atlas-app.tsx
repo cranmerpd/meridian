@@ -15,9 +15,38 @@ export function AtlasApp() {
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const hydrated = useAtlas((state) => state.hydrated);
+
   useEffect(() => {
     hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (useAtlas.getState().layers.some((layer) => layer.id === "customers-sales")) return;
+    try {
+      if (localStorage.getItem("meridian.customers.v1") === "skip") return;
+    } catch {
+      /* private mode */
+    }
+    let cancelled = false;
+    void fetch("/customers.json")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data) || data.length === 0) return;
+        if (useAtlas.getState().layers.some((layer) => layer.id === "customers-sales")) return;
+        addLayers(data);
+        try {
+          localStorage.setItem("meridian.customers.v1", "1");
+        } catch {
+          /* the sheet is still on the map for this visit */
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, addLayers]);
 
   function takeFile(next: File | null) {
     if (!next) return;
