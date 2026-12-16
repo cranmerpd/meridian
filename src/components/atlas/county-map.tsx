@@ -120,7 +120,7 @@ const CountyShapes = memo(function CountyShapes({
               d={outline.d}
               fill="none"
               stroke={glow}
-              strokeWidth={8}
+              strokeWidth={4}
               vectorEffect="non-scaling-stroke"
               strokeLinejoin="round"
               strokeLinecap="round"
@@ -129,11 +129,11 @@ const CountyShapes = memo(function CountyShapes({
               d={outline.d}
               fill="none"
               stroke={outline.color}
-              strokeWidth={3.4}
+              strokeWidth={1.7}
               vectorEffect="non-scaling-stroke"
               strokeLinejoin="round"
               strokeLinecap="round"
-              style={{ filter: `drop-shadow(0 0 2px ${glow}) drop-shadow(0 0 6px ${glow})` }}
+              style={{ filter: `drop-shadow(0 0 1px ${glow}) drop-shadow(0 0 3px ${glow})` }}
             />
           </g>
         );
