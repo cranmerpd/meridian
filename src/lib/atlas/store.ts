@@ -46,6 +46,7 @@ type AtlasState = Persisted & {
   ) => void;
   patchRamp: (id: string, ramp: RampId) => void;
   patchPin: (id: string, patch: { icon?: PinIcon; pinColor?: string }) => void;
+  setOpacity: (id: string, opacity: number) => void;
   mergePlaces: (extra: Record<string, string>) => void;
   loadSample: () => void;
   loadView: (next: Persisted) => void;
@@ -195,6 +196,10 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       layers: state.layers.map((layer) =>
         layer.id === id && layer.kind === "pins" ? { ...layer, ...patch } : layer,
       ),
+    })),
+  setOpacity: (id, opacity) =>
+    set((state) => ({
+      layers: state.layers.map((layer) => (layer.id === id ? { ...layer, opacity } : layer)),
     })),
   mergePlaces: (extra) => set((state) => ({ places: { ...state.places, ...extra } })),
   loadSample: () =>

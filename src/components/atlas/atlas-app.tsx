@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Layers, Search, Upload } from "lucide-react";
+import { Layers, Moon, Search, Sun, Upload } from "lucide-react";
 import { CountyMap } from "@/components/atlas/county-map";
 import { ImportDialog } from "@/components/atlas/import-dialog";
 import { SidePanel } from "@/components/atlas/side-panel";
@@ -16,6 +16,20 @@ export function AtlasApp() {
   const [panel, setPanel] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [dark, setDark] = useState(false);
+
+  useEffect(() => {
+    const on = localStorage.getItem("meridian.theme") === "dark";
+    setDark(on);
+    document.documentElement.dataset.theme = on ? "dark" : "light";
+  }, []);
+
+  function toggleTheme() {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.dataset.theme = next ? "dark" : "light";
+    localStorage.setItem("meridian.theme", next ? "dark" : "light");
+  }
 
   const hydrated = useAtlas((state) => state.hydrated);
 
@@ -72,12 +86,16 @@ export function AtlasApp() {
         takeFile(event.dataTransfer.files[0] ?? null);
       }}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 md:gap-3 md:px-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-xl leading-none text-balance text-ink md:text-2xl">Meridian</h1>
-          <p className="mt-1 hidden text-xs text-muted sm:block">Lower 48 · markets, stores, and your sheets</p>
-        </div>
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
         <CountySearch />
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={dark ? "Switch to light" : "Switch to dark"}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-ink"
+        >
+          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </button>
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
@@ -183,7 +201,7 @@ function CountySearch() {
   }, [query]);
 
   return (
-    <div className="relative ml-auto min-w-0 flex-1 md:max-w-xs">
+    <div className="relative min-w-0 flex-1">
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
       <input
         value={query}

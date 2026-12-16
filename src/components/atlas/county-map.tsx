@@ -31,46 +31,63 @@ function lightness(color: string): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
+type Ring = { color: string; opacity: number; lit: boolean };
+
 const Dots = memo(function Dots({
   fills,
-  strokes,
+  rings,
   radius,
   zoom,
+  fillOpacity,
 }: {
   fills: string[];
-  strokes: string[];
+  rings: Ring[];
   radius: number;
   zoom: number;
+  fillOpacity: number;
 }) {
   const order = placed
     .map((_, index) => index)
     .sort((a, b) => {
       const fillA = fills[a] ?? "";
       const fillB = fills[b] ?? "";
-      const coloredA = fillA.startsWith("#") || (strokes[a] ?? "").startsWith("#");
-      const coloredB = fillB.startsWith("#") || (strokes[b] ?? "").startsWith("#");
+      const coloredA = fillA.startsWith("#");
+      const coloredB = fillB.startsWith("#");
       if (coloredA !== coloredB) return coloredA ? 1 : -1;
-      const toneA = fillA.startsWith("#") ? lightness(fillA) : lightness(strokes[a] ?? "");
-      const toneB = fillB.startsWith("#") ? lightness(fillB) : lightness(strokes[b] ?? "");
+      const toneA = coloredA ? lightness(fillA) : rings[a]?.lit ? 0.4 : 0.8;
+      const toneB = coloredB ? lightness(fillB) : rings[b]?.lit ? 0.4 : 0.8;
       return toneB - toneA;
     });
   return (
     <g>
       {order.map((index) => {
         const county = placed[index];
-        if (!county) return null;
-        const outlined = strokes[index] !== "var(--color-field)";
+        const ring = rings[index];
+        if (!county || !ring) return null;
+        const colored = (fills[index] ?? "").startsWith("#");
         return (
-          <circle
-            key={county.fips}
-            cx={county.x}
-            cy={county.y}
-            r={radius}
-            fill={fills[index]}
-            stroke={strokes[index]}
-            strokeWidth={outlined ? Math.max(0.7, Math.min(2.2, radius * zoom * 0.5)) : 0.6}
-            vectorEffect="non-scaling-stroke"
-          />
+          <g key={county.fips}>
+            {ring.lit ? (
+              <circle
+                cx={county.x}
+                cy={county.y}
+                r={radius * 1.45}
+                fill={ring.color}
+                fillOpacity={0.22 * ring.opacity}
+              />
+            ) : null}
+            <circle
+              cx={county.x}
+              cy={county.y}
+              r={radius}
+              fill={fills[index]}
+              fillOpacity={colored ? fillOpacity : 1}
+              stroke={ring.color}
+              strokeOpacity={ring.lit ? ring.opacity : 0.95}
+              strokeWidth={ring.lit ? Math.max(1.8, radius * zoom * 0.2) : Math.max(1.15, radius * zoom * 0.1)}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
         );
       })}
     </g>
@@ -103,8 +120,7 @@ export function CountyMap() {
 
   const paint = shownPaint(layers, paintId);
 
-  const radius =
-    Math.max(BASE_RADIUS * dotScale * 0.8, (BASE_RADIUS * dotScale) / Math.pow(view.k, 0.08)) / view.k;
+  const radius = (BASE_RADIUS * dotScale) / Math.pow(view.k, 0.32);
 
   const covered = useMemo(() => coveredSet(layers), [layers]);
   const shown = useMemo(() => {
@@ -127,18 +143,17 @@ export function CountyMap() {
     );
   }, [paint, shown, gap]);
 
-  const strokes = useMemo(() => {
+  const rings = useMemo((): Ring[] => {
     const coverage = layers.filter(
       (layer): layer is CountyLayer => layer.kind === "counties" && Boolean(layer.outline) && layer.visible,
     );
-    if (coverage.length === 0) return placed.map(() => "var(--color-field)");
     return placed.map((county) => {
       for (const layer of coverage) {
         if (layer.categories?.[county.fips] || layer.values[county.fips] != null) {
-          return layerColor(layer.name, layer.outlineColor);
+          return { color: layerColor(layer.name, layer.outlineColor), opacity: layer.opacity ?? 1, lit: true };
         }
       }
-      return "var(--color-field)";
+      return { color: "var(--color-ring)", opacity: 1, lit: false };
     });
   }, [layers]);
 
@@ -371,7 +386,7 @@ export function CountyMap() {
                 />
               ))
             : null}
-          <Dots fills={fills} strokes={strokes} radius={radius} zoom={view.k} />
+          <Dots fills={fills} rings={rings} radius={radius} zoom={view.k} fillOpacity={paint?.opacity ?? 1} />
           {zipDots.length > 0 ? (
             <g>
               {[...zipDots]
@@ -404,7 +419,7 @@ export function CountyMap() {
             const color = colorForName(layer.name, layer.pinColor);
             const icon = iconForName(layer.name, layer.icon);
             return (
-              <g key={layer.id}>
+              <g key={layer.id} opacity={layer.opacity ?? 1}>
                 {layer.pins.map((pin) => (
                   <g key={pin.id} transform={`translate(${pin.x} ${pin.y}) scale(${1 / view.k})`}>
                     <PinMark icon={icon} color={color} size={16 * pinScale} />

@@ -32,6 +32,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const viewFile = useRef<HTMLInputElement>(null);
   const patchCounty = useAtlas((state) => state.patchCounty);
   const patchPin = useAtlas((state) => state.patchPin);
+  const setOpacity = useAtlas((state) => state.setOpacity);
   const setRank = useAtlas((state) => state.setRank);
   const select = useAtlas((state) => state.select);
   const setView = useAtlas((state) => state.setView);
@@ -274,6 +275,19 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                       </div>
                     </div>
                   )}
+                  <label className="mt-1 ml-12 flex items-center gap-2 pr-2 text-xs text-muted">
+                    Fade
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={1}
+                      step={0.05}
+                      value={layer.opacity ?? 1}
+                      aria-label={`Opacity for ${layer.name}`}
+                      onChange={(event) => setOpacity(layer.id, Number(event.target.value))}
+                      className="h-1 flex-1 accent-accent"
+                    />
+                  </label>
                   {layer.issues.length > 0 ? (
                     <p className="px-2 pb-1 text-xs leading-snug text-muted">{layer.issues[0]}</p>
                   ) : null}

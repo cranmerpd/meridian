@@ -5,19 +5,19 @@ export const QUIET = "var(--color-quiet)";
 export const RAMPS: Record<RampId, { name: string; stops: string[] }> = {
   tide: {
     name: "Tide",
-    stops: ["#8ef0e4", "#2bb8aa", "#0e7a70", "#0a4e48", "#062e2c"],
+    stops: ["#5eead4", "#14b8a6", "#0f766e", "#115e59", "#042f2e"],
   },
   ink: {
     name: "Ink",
-    stops: ["#f0d7a4", "#d09a48", "#8f6230", "#5c3c1c", "#2a1a0c"],
+    stops: ["#f6d48a", "#e09a2b", "#b45309", "#7c3f12", "#431407"],
   },
   copper: {
     name: "Copper",
-    stops: ["#f8c09a", "#ee7a38", "#c24e16", "#7a3010", "#3c1608"],
+    stops: ["#fdba74", "#f97316", "#c2410c", "#9a3412", "#431407"],
   },
   pine: {
     name: "Pine",
-    stops: ["#b6e29a", "#62b04c", "#2e7830", "#1a4c1c", "#0c2810"],
+    stops: ["#86efac", "#22c55e", "#15803d", "#166534", "#052e16"],
   },
 };
 
@@ -126,7 +126,7 @@ export function colorFor(
   const stops = RAMPS[ramp].stops;
   if (scale.max === scale.min) return stops[Math.min(2, stops.length - 1)]!;
   const raw = (value - scale.min) / (scale.max - scale.min);
-  const eased = 0.28 + 0.72 * Math.sqrt(Math.min(1, Math.max(0, raw)));
+  const eased = 0.55 + 0.45 * Math.sqrt(Math.min(1, Math.max(0, raw)));
   return mixStops(stops, eased);
 }
 

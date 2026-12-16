@@ -35,6 +35,7 @@ type LayerBase = {
   createdAt: number;
   ramp: RampId;
   issues: string[];
+  opacity?: number;
 };
 
 export type CountyLayer = LayerBase & {

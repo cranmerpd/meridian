@@ -12,10 +12,27 @@
   --color-line: #d5cdc2;
   --color-guide: #c2b8aa;
   --color-quiet: #b7ab9c;
+  --color-ring: #5c5146;
   --color-accent: #0e6b68;
   --color-accent-ink: #f3faf9;
   --radius-card: 0.875rem;
   --shadow-float: 0 16px 40px rgb(28 25 21 / 0.12);
+}
+
+html[data-theme="dark"] {
+  --color-paper: #141311;
+  --color-field: #1c1a17;
+  --color-surface: #24211c;
+  --color-ink: #f4efe6;
+  --color-muted: #b7aea2;
+  --color-line: #3c362e;
+  --color-guide: #5a5146;
+  --color-quiet: #6a6156;
+  --color-ring: #e4d5c3;
+  --color-accent: #3dccc7;
+  --color-accent-ink: #062220;
+  --shadow-float: 0 16px 40px rgb(0 0 0 / 0.45);
+  color-scheme: dark;
 }
 
 @layer base {
