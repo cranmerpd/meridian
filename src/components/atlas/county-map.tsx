@@ -37,6 +37,17 @@ function shapeFill(fill: string | undefined): string {
   return fill;
 }
 
+function lighten(hex: string, amount: number): string {
+  if (!hex.startsWith("#") || hex.length < 7) return hex;
+  const channel = (start: number) => {
+    const value = Number.parseInt(hex.slice(start, start + 2), 16);
+    return Math.round(value + (255 - value) * amount)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
 const CountyShapes = memo(function CountyShapes({
   shapes,
   borders,
@@ -101,18 +112,32 @@ const CountyShapes = memo(function CountyShapes({
           strokeLinejoin="round"
         />
       ) : null}
-      {outlines.map((outline) => (
-        <path
-          key={outline.id}
-          d={outline.d}
-          fill="none"
-          stroke={outline.color}
-          strokeWidth={2.4}
-          vectorEffect="non-scaling-stroke"
-          strokeLinejoin="round"
-          opacity={outline.opacity}
-        />
-      ))}
+      {outlines.map((outline) => {
+        const glow = lighten(outline.color, 0.62);
+        return (
+          <g key={outline.id} opacity={outline.opacity}>
+            <path
+              d={outline.d}
+              fill="none"
+              stroke={glow}
+              strokeWidth={8}
+              vectorEffect="non-scaling-stroke"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+            <path
+              d={outline.d}
+              fill="none"
+              stroke={outline.color}
+              strokeWidth={3.4}
+              vectorEffect="non-scaling-stroke"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              style={{ filter: `drop-shadow(0 0 2px ${glow}) drop-shadow(0 0 6px ${glow})` }}
+            />
+          </g>
+        );
+      })}
       {selected ? (
         <path
           d={selected.d}
