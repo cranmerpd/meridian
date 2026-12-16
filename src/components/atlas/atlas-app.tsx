@@ -4,12 +4,14 @@ import { CountyMap } from "@/components/atlas/county-map";
 import { ImportDialog } from "@/components/atlas/import-dialog";
 import { SidePanel } from "@/components/atlas/side-panel";
 import { frameOn, placed, STATE_NAME } from "@/lib/atlas/geo";
-import { countyLabel } from "@/lib/atlas/join";
+import { buildLayers, countyLabel } from "@/lib/atlas/join";
+import { holdSheet, takeHeld } from "@/lib/atlas/held";
 import { useAtlas } from "@/lib/atlas/store";
 
 export function AtlasApp() {
   const hydrate = useAtlas((state) => state.hydrate);
   const addLayers = useAtlas((state) => state.addLayers);
+  const mergePlaces = useAtlas((state) => state.mergePlaces);
   const [file, setFile] = useState<File | null>(null);
   const [panel, setPanel] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -134,10 +136,26 @@ export function AtlasApp() {
       <ImportDialog
         file={file}
         onClose={() => setFile(null)}
-        onCommit={(layers) => {
+        onCommit={(layers, learned) => {
           addLayers(layers);
+          if (Object.keys(learned).length > 0) mergePlaces(learned);
+          const waiting = takeHeld();
+          if (waiting) {
+            const places = { ...useAtlas.getState().places, ...learned };
+            const result = buildLayers({ ...waiting.draft, activeOnly: true }, waiting.rows, { places });
+            if (result.layers.length > 0) {
+              addLayers(result.layers);
+              if (Object.keys(result.learned).length > 0) mergePlaces(result.learned);
+            } else {
+              holdSheet(waiting);
+            }
+          }
           setFile(null);
           setPanel(false);
+        }}
+        onWait={(draft, rows) => {
+          holdSheet({ draft, rows });
+          setFile(null);
         }}
       />
     </main>

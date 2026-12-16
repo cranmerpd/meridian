@@ -78,21 +78,32 @@ export function parseCsv(text: string, delimiter?: string): TableSheet {
   return { name: "Sheet", rows: rowsToRecords(rows) };
 }
 
-function scoreHeader(cells: string[]): number {
-  const filled = cells.filter(Boolean);
-  if (filled.length < 2) return 0;
-  let numeric = 0;
+function headerScore(cells: string[]): number {
+  const filled = cells.map((cell) => cell.trim()).filter(Boolean);
+  if (filled.length < 3) return 0;
+  let score = filled.length;
   for (const cell of filled) {
-    if (parseNumber(cell) != null) numeric += 1;
+    const key = cell.toLowerCase();
+    if (cell.length > 80) score -= 6;
+    if (/zip|city|state|address|county|fips|customer|account|order|sale|date|name|user/.test(key)) {
+      score += 3;
+    }
+    if (parseNumber(cell) != null && !/zip|id|fips|phone|year/.test(key)) score -= 2;
   }
-  return 1 - numeric / filled.length;
+  return score;
 }
 
 function rowsToRecords(matrix: string[][]): Record<string, string>[] {
   if (matrix.length === 0) return [];
   let headerIndex = 0;
-  if (matrix.length > 1 && scoreHeader(matrix[0]!) < 0.5 && scoreHeader(matrix[1]!) >= 0.5) {
-    headerIndex = 1;
+  let best = 0;
+  const limit = Math.min(matrix.length, 20);
+  for (let index = 0; index < limit; index += 1) {
+    const score = headerScore(matrix[index] ?? []);
+    if (score > best) {
+      best = score;
+      headerIndex = index;
+    }
   }
   const header = matrix[headerIndex] ?? [];
   const seen = new Map<string, number>();

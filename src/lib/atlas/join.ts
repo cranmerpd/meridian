@@ -314,17 +314,89 @@ export type JoinDraft = {
   lonCol: string;
   labelCol: string;
   pinValueCol: string;
+  idCol: string;
+  orderCol: string;
+  activeOnly: boolean;
   ramp: RampId;
   pinRamp: RampId;
   classMode: ClassMode;
   classes: 5 | 7;
 };
 
+export type BuildOptions = {
+  places?: Record<string, string>;
+};
+
+export function guessIdColumn(columns: string[]): string {
+  return findHeader(columns, (key) => /^(customer id|account id|acct id|cust id)$/.test(key));
+}
+
+export function guessOrderColumn(columns: string[]): string {
+  return findHeader(columns, (key) => /last order|last purchase/.test(key));
+}
+
+export function guessSalesColumn(columns: string[]): string {
+  const matches = columns.filter((column) => {
+    const key = headerKey(column);
+    return /sale|revenue/.test(key) && !/var|percent|%/.test(key);
+  });
+  matches.sort((a, b) => salesRank(headerKey(b)) - salesRank(headerKey(a)));
+  return matches[0] ?? "";
+}
+
+function salesRank(key: string): number {
+  let rank = 0;
+  if (/ytd/.test(key)) rank += 4;
+  if (/\bcy\b|current/.test(key)) rank += 3;
+  if (/\bly\b|prior|last year/.test(key)) rank -= 2;
+  return rank;
+}
+
+export function accountId(raw: string): string {
+  const digits = String(raw ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  return digits;
+}
+
+export function anchorTime(rows: Record<string, string>[], orderCol: string): number {
+  let max = 0;
+  for (const row of rows) {
+    const time = Date.parse(row[orderCol] ?? "");
+    if (Number.isFinite(time) && time > max) max = time;
+  }
+  return max || Date.now();
+}
+
+export function boughtRecently(raw: string, anchor: number): boolean {
+  const time = Date.parse(raw);
+  if (!Number.isFinite(time)) return false;
+  if (new Date(time).getUTCFullYear() < 2002) return false;
+  const year = 366 * 24 * 60 * 60 * 1000;
+  return time <= anchor + 24 * 60 * 60 * 1000 && anchor - time <= year;
+}
+
 type Acc = { sum: number; max: number; n: number; valued: number };
+
+function rowZip(draft: JoinDraft, row: Record<string, string>): string | null {
+  const direct = draft.zipCol ? zip5(row[draft.zipCol] ?? "") : null;
+  if (direct) return direct;
+  for (const [key, value] of Object.entries(row)) {
+    const header = headerKey(key);
+    if (!/zip|postal/.test(header)) continue;
+    const zip = zip5(value);
+    if (zip) return zip;
+  }
+  for (const [key, value] of Object.entries(row)) {
+    if (!/address/.test(headerKey(key))) continue;
+    const match = String(value).match(/\b(\d{5})(?:-\d{4})?\b/);
+    if (match) return zip5(match[1] ?? "");
+  }
+  return null;
+}
 
 function locateRow(
   draft: JoinDraft,
   row: Record<string, string>,
+  places?: Record<string, string>,
 ): PlacedCounty | "ambiguous" | null {
   if (draft.fipsCol || draft.countyCol) {
     const hit = matchCounty(
@@ -334,12 +406,17 @@ function locateRow(
     );
     if (hit) return hit;
   }
-  if (!draft.zipCol) return null;
-  const zip = zip5(row[draft.zipCol] ?? "");
-  if (!zip) return null;
-  const found = lookupZip(zip);
-  if (!found) return null;
-  return byFips.get(found.fips) ?? null;
+  const zip = rowZip(draft, row);
+  if (zip) {
+    const found = lookupZip(zip);
+    const placed = found ? byFips.get(found.fips) : null;
+    if (placed) return placed;
+  }
+  if (draft.idCol && places) {
+    const fips = places[accountId(row[draft.idCol] ?? "")];
+    if (fips) return byFips.get(fips) ?? null;
+  }
+  return null;
 }
 
 function rowLabel(draft: JoinDraft, row: Record<string, string>): string {
@@ -352,6 +429,7 @@ function rowLabel(draft: JoinDraft, row: Record<string, string>): string {
 
 function countNoun(rows: Record<string, string>[]): string {
   const keys = Object.keys(rows[0] ?? {}).map((column) => headerKey(column));
+  if (keys.some((key) => /\buser\b/.test(key))) return "Users";
   if (keys.some((key) => key.includes("customer"))) return "Customers";
   if (keys.some((key) => key.includes("store"))) return "Stores";
   return "Rows";
@@ -367,24 +445,61 @@ function finish(acc: Acc, agg: Agg): number {
 export function buildLayers(
   draft: JoinDraft,
   rows: Record<string, string>[],
-): { layers: AtlasLayer[]; error: string | null } {
+  options: BuildOptions = {},
+): { layers: AtlasLayer[]; error: string | null; learned: Record<string, string> } {
   const layers: AtlasLayer[] = [];
   const stamp = Date.now();
+  const learned: Record<string, string> = {};
+  if (draft.idCol && (draft.zipCol || draft.fipsCol || draft.countyCol)) {
+    for (const row of rows) {
+      const hit = locateRow(draft, row);
+      if (!hit || hit === "ambiguous") continue;
+      const id = accountId(row[draft.idCol] ?? "");
+      if (id) learned[id] = hit.fips;
+    }
+  }
+  const anchor = draft.orderCol ? anchorTime(rows, draft.orderCol) : 0;
+  let skippedInactive = 0;
+  const source: Record<string, string>[] = [];
+  for (const row of rows) {
+    if (draft.activeOnly && draft.orderCol && !boughtRecently(row[draft.orderCol] ?? "", anchor)) {
+      skippedInactive += 1;
+      continue;
+    }
+    source.push(row);
+  }
   const wantCounties = draft.mode === "counties" || draft.mode === "both";
   const wantPins = draft.mode === "pins" || draft.mode === "both";
 
   if (wantCounties) {
-    if (!draft.fipsCol && !draft.countyCol && !draft.zipCol) {
-      return { layers: [], error: "Pick a county, FIPS, or ZIP column." };
+    const canPlace = Boolean(
+      draft.fipsCol ||
+        draft.countyCol ||
+        draft.zipCol ||
+        (draft.idCol && options.places && Object.keys(options.places).length > 0),
+    );
+    if (!canPlace) {
+      return {
+        layers: [],
+        learned,
+        error: draft.idCol
+          ? "This sheet has account numbers but no ZIP or address. Upload the sheet that includes ZIP codes, and these rows will use those counties."
+          : "This sheet has no ZIP, city, or address, so it cannot be placed on the map.",
+      };
     }
     const grouped = new Map<string, Acc>();
     const cats = new Map<string, Map<string, { n: number; leaders: Set<string> }>>();
     const issues: string[] = [];
+    if (skippedInactive > 0) {
+      issues.push(
+        `${skippedInactive.toLocaleString()} had no purchase in the year before this report and were left off.`,
+      );
+    }
     let unmatched = 0;
     let matched = 0;
     let ambiguous = 0;
-    for (const row of rows) {
-      const hit = locateRow(draft, row);
+    for (const row of source) {
+      const hit = locateRow(draft, row, options.places);
       if (hit === "ambiguous") {
         ambiguous += 1;
         unmatched += 1;
@@ -407,6 +522,10 @@ export function buildLayers(
           if (label) issues.push(`No match for ${label}`);
         }
         continue;
+      }
+      if (draft.idCol) {
+        const id = accountId(row[draft.idCol] ?? "");
+        if (id) learned[id] = hit.fips;
       }
       const value = draft.valueCol ? parseNumber(row[draft.valueCol] ?? "") : null;
       if (draft.agg !== "count" && value == null) {
@@ -436,6 +555,7 @@ export function buildLayers(
     if (grouped.size === 0) {
       return {
         layers: [],
+        learned,
         error: "No continental counties matched. Check the ZIP, state, and county columns, or use a 5-digit FIPS code.",
       };
     }
@@ -497,7 +617,7 @@ export function buildLayers(
     const zipPins = Boolean(draft.zipCol) && !(draft.latCol && draft.lonCol);
     if ((!draft.latCol || !draft.lonCol) && !draft.zipCol) {
       if (layers.length === 0) {
-        return { layers: [], error: "Pick latitude and longitude, or a ZIP column, for pins." };
+        return { layers: [], learned, error: "Pick latitude and longitude, or a ZIP column, for pins." };
       }
     } else {
       const pins: Pin[] = [];
@@ -554,6 +674,7 @@ export function buildLayers(
       if (pins.length === 0 && layers.length === 0) {
         return {
           layers: [],
+          learned,
           error: "No pins landed on the continental map. Use decimal degrees, or a ZIP in the lower 48.",
         };
       }
@@ -580,8 +701,8 @@ export function buildLayers(
     }
   }
 
-  if (layers.length === 0) return { layers: [], error: "Nothing in that sheet could be mapped." };
-  return { layers, error: null };
+  if (layers.length === 0) return { layers: [], learned, error: "Nothing in that sheet could be mapped." };
+  return { layers, learned, error: null };
 }
 
 export function countyLabel(county: PlacedCounty): string {

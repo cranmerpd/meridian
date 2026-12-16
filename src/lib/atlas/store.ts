@@ -13,6 +13,7 @@ type Persisted = {
   showStates: boolean;
   showLabels: boolean;
   dotScale: number;
+  places: Record<string, string>;
 };
 
 type AtlasState = Persisted & {
@@ -36,6 +37,7 @@ type AtlasState = Persisted & {
     patch: Partial<Pick<CountyLayer, "ramp" | "mode" | "classes" | "agg" | "colorBy">>,
   ) => void;
   patchRamp: (id: string, ramp: RampId) => void;
+  mergePlaces: (extra: Record<string, string>) => void;
   loadSample: () => void;
 };
 
@@ -54,6 +56,7 @@ function freshSample(): Persisted {
     showStates: true,
     showLabels: false,
     dotScale: 1,
+    places: {},
   };
 }
 
@@ -69,6 +72,7 @@ function load(): Persisted | null {
       showStates: parsed.showStates !== false,
       showLabels: Boolean(parsed.showLabels),
       dotScale: typeof parsed.dotScale === "number" ? parsed.dotScale : 1,
+      places: parsed.places && typeof parsed.places === "object" ? parsed.places : {},
     };
   } catch {
     return null;
@@ -82,6 +86,7 @@ function persist(state: AtlasState) {
     showStates: state.showStates,
     showLabels: state.showLabels,
     dotScale: state.dotScale,
+    places: state.places,
   };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -143,6 +148,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
     set((state) => ({
       layers: state.layers.map((layer) => (layer.id === id ? { ...layer, ramp } : layer)),
     })),
+  mergePlaces: (extra) => set((state) => ({ places: { ...state.places, ...extra } })),
   loadSample: () =>
     set((state) => {
       const additions: AtlasLayer[] = [];
