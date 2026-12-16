@@ -23,6 +23,14 @@ import { lookupZip } from "@/lib/atlas/zips";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { cn } from "@/lib/cn";
 
+function lightness(color: string): number {
+  if (!color.startsWith("#") || color.length < 7) return 0.5;
+  const r = Number.parseInt(color.slice(1, 3), 16);
+  const g = Number.parseInt(color.slice(3, 5), 16);
+  const b = Number.parseInt(color.slice(5, 7), 16);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
 const Dots = memo(function Dots({
   fills,
   strokes,
@@ -32,9 +40,23 @@ const Dots = memo(function Dots({
   strokes: string[];
   radius: number;
 }) {
+  const order = placed
+    .map((_, index) => index)
+    .sort((a, b) => {
+      const fillA = fills[a] ?? "";
+      const fillB = fills[b] ?? "";
+      const coloredA = fillA.startsWith("#") || (strokes[a] ?? "").startsWith("#");
+      const coloredB = fillB.startsWith("#") || (strokes[b] ?? "").startsWith("#");
+      if (coloredA !== coloredB) return coloredA ? 1 : -1;
+      const toneA = fillA.startsWith("#") ? lightness(fillA) : lightness(strokes[a] ?? "");
+      const toneB = fillB.startsWith("#") ? lightness(fillB) : lightness(strokes[b] ?? "");
+      return toneB - toneA;
+    });
   return (
     <g>
-      {placed.map((county, index) => {
+      {order.map((index) => {
+        const county = placed[index];
+        if (!county) return null;
         const outlined = strokes[index] !== "var(--color-field)";
         return (
           <circle
@@ -350,7 +372,9 @@ export function CountyMap() {
           <Dots fills={fills} strokes={strokes} radius={radius} />
           {zipDots.length > 0 ? (
             <g>
-              {zipDots.map((dot) => (
+              {[...zipDots]
+                .sort((a, b) => lightness(b.color) - lightness(a.color))
+                .map((dot) => (
                 <circle
                   key={dot.zip}
                   cx={dot.x}
