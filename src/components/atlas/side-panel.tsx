@@ -214,7 +214,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
               <ClassButton
                 active={paint.mode === "continuous"}
                 onClick={() => patchCounty(paint.id, { mode: "continuous" })}
-                label="Flow"
+                label="Gradient"
               />
               <ClassButton
                 active={paint.mode === "quantile" && paint.classes === 5}

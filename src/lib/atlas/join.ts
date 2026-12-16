@@ -350,6 +350,13 @@ function rowLabel(draft: JoinDraft, row: Record<string, string>): string {
   return place || zip || "Pin";
 }
 
+function countNoun(rows: Record<string, string>[]): string {
+  const keys = Object.keys(rows[0] ?? {}).map((column) => headerKey(column));
+  if (keys.some((key) => key.includes("customer"))) return "Customers";
+  if (keys.some((key) => key.includes("store"))) return "Stores";
+  return "Rows";
+}
+
 function finish(acc: Acc, agg: Agg): number {
   if (agg === "count") return acc.n;
   if (agg === "avg") return acc.valued ? acc.sum / acc.valued : 0;
@@ -476,7 +483,10 @@ export function buildLayers(
       unmatchedRows: unmatched,
       rowCount: rows.length,
       agg: draft.agg,
-      valueLabel: draft.agg === "count" || !draft.valueCol ? "Rows" : draft.valueCol,
+      valueLabel:
+        draft.agg === "count" || !draft.valueCol
+          ? countNoun(rows)
+          : draft.valueCol,
       mode: draft.classMode,
       classes: draft.classes,
     };
