@@ -17,6 +17,9 @@ const geoContains = (d3 as unknown as { geoContains: (feature: object, point: [n
 let shapes: CountyShape[] | null = null;
 let borders: CountyBorders | null = null;
 let features: CountyFeature[] | null = null;
+let topo: { objects: { counties: { geometries: Geom[] } } } | null = null;
+let subset: { type: "GeometryCollection"; geometries: Geom[] } | null = null;
+let draw: ((object: object) => string | null) | null = null;
 let loading: Promise<void> | null = null;
 
 export function ensureCountyShapes(): Promise<void> {
@@ -45,9 +48,27 @@ export function countyAt(lon: number, lat: number): string | null {
   return null;
 }
 
-function stateOf(geom: Geom | null | undefined): string | null {
+function fipsOf(geom: Geom | null | undefined): string | null {
   if (!geom || geom.id == null) return null;
-  return String(geom.id).padStart(5, "0").slice(0, 2);
+  return String(geom.id).padStart(5, "0");
+}
+
+/** Outer edge of a territory. Shared borders between member counties are dropped. */
+export function territoryOutline(member: (fips: string) => boolean): string {
+  if (!topo || !subset || !draw) return "";
+  const line = mesh(topo, subset, (a, b) => {
+    const left = fipsOf(a);
+    if (!left) return false;
+    if (a === b) return member(left);
+    const right = fipsOf(b);
+    return member(left) !== (right ? member(right) : false);
+  });
+  return draw(line as never) ?? "";
+}
+
+function stateOf(geom: Geom | null | undefined): string | null {
+  const fips = fipsOf(geom);
+  return fips ? fips.slice(0, 2) : null;
 }
 
 async function load(): Promise<void> {
@@ -58,9 +79,11 @@ async function load(): Promise<void> {
     const fips = geom.id == null ? "" : String(geom.id).padStart(5, "0");
     return byFips.has(fips);
   });
-  const subset = { type: "GeometryCollection", geometries: kept };
-  const collection = feature(mod.default, subset);
+  const collection = feature(mod.default, { type: "GeometryCollection", geometries: kept });
   const path = d3.geoPath(projection);
+  topo = mod.default;
+  subset = { type: "GeometryCollection", geometries: kept };
+  draw = (object) => path(object as never);
   const boundsOf = (d3 as unknown as { geoBounds: (feature: object) => [[number, number], [number, number]] }).geoBounds;
   const nextShapes: CountyShape[] = [];
   const nextFeatures: CountyFeature[] = [];

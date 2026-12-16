@@ -14,7 +14,7 @@ import {
   stateLabels,
   unproject,
 } from "@/lib/atlas/geo";
-import { countyAt, countyBorders, countyShapes, ensureCountyShapes, type CountyBorders, type CountyShape } from "@/lib/atlas/shapes";
+import { countyAt, countyBorders, countyShapes, ensureCountyShapes, territoryOutline, type CountyBorders, type CountyShape } from "@/lib/atlas/shapes";
 import { countyLabel } from "@/lib/atlas/join";
 import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
@@ -32,8 +32,6 @@ function lightness(color: string): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
-type Ring = { color: string; opacity: number; lit: boolean };
-
 function shapeFill(fill: string | undefined): string {
   if (!fill || !fill.startsWith("#")) return "transparent";
   return fill;
@@ -43,7 +41,7 @@ const CountyShapes = memo(function CountyShapes({
   shapes,
   borders,
   fills,
-  rings,
+  outlines,
   opacity,
   selectedFips,
   showStates,
@@ -51,7 +49,7 @@ const CountyShapes = memo(function CountyShapes({
   shapes: CountyShape[];
   borders: CountyBorders;
   fills: string[];
-  rings: Ring[];
+  outlines: { id: string; d: string; color: string; opacity: number }[];
   opacity: number;
   selectedFips: string | null;
   showStates: boolean;
@@ -103,22 +101,18 @@ const CountyShapes = memo(function CountyShapes({
           strokeLinejoin="round"
         />
       ) : null}
-      {shapes.map((shape) => {
-        const index = indexOf.get(shape.fips);
-        const ring = index == null ? undefined : rings[index];
-        if (!ring?.lit) return null;
-        return (
-          <path
-            key={`${shape.fips}-ring`}
-            d={shape.d}
-            fill="none"
-            stroke={ring.color}
-            strokeWidth={2}
-            vectorEffect="non-scaling-stroke"
-            opacity={ring.opacity}
-          />
-        );
-      })}
+      {outlines.map((outline) => (
+        <path
+          key={outline.id}
+          d={outline.d}
+          fill="none"
+          stroke={outline.color}
+          strokeWidth={2.4}
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round"
+          opacity={outline.opacity}
+        />
+      ))}
       {selected ? (
         <path
           d={selected.d}
@@ -182,19 +176,17 @@ export function CountyMap() {
     );
   }, [paint, shown, gap]);
 
-  const rings = useMemo((): Ring[] => {
-    const coverage = layers.filter(
-      (layer): layer is CountyLayer => layer.kind === "counties" && Boolean(layer.outline) && layer.visible,
-    );
-    return placed.map((county) => {
-      for (const layer of coverage) {
-        if (layer.categories?.[county.fips] || layer.values[county.fips] != null) {
-          return { color: layerColor(layer.name, layer.outlineColor), opacity: layer.opacity ?? 1, lit: true };
-        }
-      }
-      return { color: "var(--color-ring)", opacity: 1, lit: false };
+  const outlines = useMemo(() => {
+    if (!shapeList) return [];
+    return layers.flatMap((layer) => {
+      if (layer.kind !== "counties" || !layer.outline || !layer.visible) return [];
+      const d = territoryOutline(
+        (fips) => Boolean(layer.categories?.[fips]) || layer.values[fips] != null,
+      );
+      if (!d) return [];
+      return [{ id: layer.id, d, color: layerColor(layer.name, layer.outlineColor), opacity: layer.opacity ?? 1 }];
     });
-  }, [layers]);
+  }, [layers, shapeList]);
 
   const pinLayers = layers.filter((layer): layer is PinLayer => layer.kind === "pins" && layer.visible);
 
@@ -440,7 +432,7 @@ export function CountyMap() {
               shapes={shapeList}
               borders={borders}
               fills={fills}
-              rings={rings}
+              outlines={outlines}
               opacity={paint?.opacity ?? 1}
               selectedFips={selectedFips}
               showStates={showStates}
