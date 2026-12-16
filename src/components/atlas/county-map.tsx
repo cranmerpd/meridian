@@ -78,22 +78,23 @@ const CountyShapes = memo(function CountyShapes({
         );
       })}
       <path
-        d={borders.counties}
+        d={borders.lines}
         fill="none"
         stroke="var(--color-line)"
-        strokeWidth={0.7}
+        strokeWidth={0.8}
         vectorEffect="non-scaling-stroke"
         strokeLinejoin="round"
       />
-      <path
-        d={borders.states}
-        fill="none"
-        stroke="var(--color-ink)"
-        strokeOpacity={showStates ? 0.7 : 0.45}
-        strokeWidth={showStates ? 1.5 : 1.05}
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-      />
+      {showStates ? (
+        <path
+          d={borders.states}
+          fill="none"
+          stroke="var(--color-muted)"
+          strokeWidth={1.15}
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round"
+        />
+      ) : null}
       {shapes.map((shape) => {
         const index = indexOf.get(shape.fips);
         const ring = index == null ? undefined : rings[index];
