@@ -2,7 +2,7 @@ import * as d3 from "d3-geo";
 import { feature, mesh } from "topojson-client";
 import { byFips, projection } from "@/lib/atlas/geo";
 
-export type CountyShape = { fips: string; d: string };
+export type CountyShape = { fips: string; d: string; bounds: [number, number, number, number] };
 export type CountyBorders = { lines: string; coast: string; states: string };
 
 type Geom = { id?: string | number };
@@ -91,8 +91,11 @@ async function load(): Promise<void> {
     const fips = String(item.id ?? "").padStart(5, "0");
     const d = path(item as never);
     if (!d) continue;
+    const [[x0, y0], [x1, y1]] = (
+      path as unknown as { bounds: (feature: object) => [[number, number], [number, number]] }
+    ).bounds(item as never);
     const [[west, south], [east, north]] = boundsOf(item as never);
-    nextShapes.push({ fips, d });
+    nextShapes.push({ fips, d, bounds: [x0, y0, x1, y1] });
     nextFeatures.push({ ...item, bbox: [west, south, east, north] });
   }
   const countyLines = mesh(mod.default, subset, (a, b) => a !== b && stateOf(a) === stateOf(b));

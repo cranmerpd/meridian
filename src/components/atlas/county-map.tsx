@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
+import { RAMPS, buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
 import { coveredSet, marketName, visibleValues, type Gap } from "@/lib/atlas/gap";
 import {
   BASE_RADIUS,
@@ -24,14 +24,6 @@ import { lookupZip } from "@/lib/atlas/zips";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { CITIES } from "@/lib/atlas/cities";
 import { cn } from "@/lib/cn";
-
-function lightness(color: string): number {
-  if (!color.startsWith("#") || color.length < 7) return 0.5;
-  const r = Number.parseInt(color.slice(1, 3), 16);
-  const g = Number.parseInt(color.slice(3, 5), 16);
-  const b = Number.parseInt(color.slice(5, 7), 16);
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-}
 
 function shapeFill(fill: string | undefined): string {
   if (!fill || !fill.startsWith("#")) return "transparent";
@@ -220,42 +212,45 @@ export function CountyMap() {
 
   const pinLayers = layers.filter((layer): layer is PinLayer => layer.kind === "pins" && layer.visible);
 
-  const zipDots = useMemo(() => {
-    if (!paint || paint.outline || view.k < 2 || !hasRoster(paint.id)) return [];
-    const counts = new Map<string, { n: number; lat: number; lon: number }>();
-    for (const fips of Object.keys(shown)) {
-      for (const line of rosterFor(paint.id, fips) ?? []) {
-        if (!line.zip) continue;
-        const hit = lookupZip(line.zip);
-        if (!hit) continue;
-        const slot = counts.get(line.zip) ?? { n: 0, lat: hit.lat, lon: hit.lon };
-        slot.n += 1;
-        counts.set(line.zip, slot);
-      }
-    }
-    const scale = buildScale(
-      [...counts.values()].map((slot) => slot.n),
-      paint.mode,
-      paint.classes,
-    );
-    const left = -view.x / view.k;
-    const top = -view.y / view.k;
-    const right = (MAP_W - view.x) / view.k;
-    const bottom = (MAP_H - view.y) / view.k;
-    const dots: { zip: string; x: number; y: number; color: string }[] = [];
-    for (const [zip, slot] of counts) {
-      const point = projectPoint(slot.lon, slot.lat);
-      if (!point) continue;
-      if (point[0] < left || point[0] > right || point[1] < top || point[1] > bottom) continue;
+  const placeDots = useMemo(() => {
+    if (!selectedFips || !paint || paint.outline || !hasRoster(paint.id)) return [];
+    const lines = rosterFor(paint.id, selectedFips) ?? [];
+    const numbers = lines.flatMap((line) => (line.value == null ? [] : [line.value]));
+    const scale = buildScale(numbers, paint.mode, paint.classes);
+    const dots: {
+      id: string;
+      x: number;
+      y: number;
+      name: string;
+      note: string;
+      value: number | null;
+      color: string;
+    }[] = [];
+    lines.forEach((line, index) => {
+      if (!line.zip) return;
+      const hit = lookupZip(line.zip);
+      if (!hit) return;
+      let hash = index + 1;
+      for (let i = 0; i < line.name.length; i++) hash = (hash * 33 + line.name.charCodeAt(i)) >>> 0;
+      const angle = ((hash % 360) * Math.PI) / 180;
+      const ring = lines.length > 1 ? 0.012 + (hash % 6) * 0.004 : 0;
+      const point = projectPoint(hit.lon + Math.cos(angle) * ring, hit.lat + Math.sin(angle) * ring * 0.72);
+      if (!point) return;
       dots.push({
-        zip,
+        id: `${line.zip}-${index}`,
         x: point[0],
         y: point[1],
-        color: colorFor(slot.n, scale, paint.ramp, paint.mode, paint.classes),
+        name: line.name || "Account",
+        note: [line.city, line.zip].filter(Boolean).join(", "),
+        value: line.value,
+        color:
+          line.value == null
+            ? RAMPS[paint.ramp].stops[2]!
+            : colorFor(line.value, scale, paint.ramp, paint.mode, paint.classes),
       });
-    }
+    });
     return dots;
-  }, [paint, shown, view]);
+  }, [selectedFips, paint]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -436,6 +431,29 @@ export function CountyMap() {
             });
             return;
           }
+          const placeHit = 9 / viewRef.current.k;
+          let bestPlace: (typeof placeDots)[number] | null = null;
+          let bestPlaceDistance = placeHit;
+          for (const dot of placeDots) {
+            const distance = Math.hypot(dot.x - mapped.mx, dot.y - mapped.my);
+            if (distance < bestPlaceDistance) {
+              bestPlace = dot;
+              bestPlaceDistance = distance;
+            }
+          }
+          if (bestPlace) {
+            const value = bestPlace.value == null ? null : formatNum(bestPlace.value);
+            setTip({
+              x,
+              y,
+              title: bestPlace.name,
+              lines: [
+                value ? `${paint?.name ?? "Layer"} · ${value}` : (paint?.name ?? "Layer"),
+                bestPlace.note,
+              ],
+            });
+            return;
+          }
           const county = pickCounty(mapped.mx, mapped.my);
           if (!county) {
             setTip(null);
@@ -452,7 +470,24 @@ export function CountyMap() {
           const mapped = toMap(event.clientX, event.clientY);
           if (!mapped) return;
           const county = pickCounty(mapped.mx, mapped.my);
-          select(county && county.fips !== selectedFips ? county.fips : null);
+          if (!county) return;
+          const placeHit = 9 / viewRef.current.k;
+          if (placeDots.some((dot) => Math.hypot(dot.x - mapped.mx, dot.y - mapped.my) < placeHit)) return;
+          if (county.fips === selectedFips) {
+            select(null);
+            setView({ x: 0, y: 0, k: 1 });
+            return;
+          }
+          select(county.fips);
+          const bounds = shapeList?.find((shape) => shape.fips === county.fips)?.bounds;
+          if (!bounds) return;
+          const [x0, y0, x1, y1] = bounds;
+          const w = Math.max(10, x1 - x0);
+          const h = Math.max(10, y1 - y0);
+          const k = Math.min(12, Math.max(1.6, Math.min(MAP_W / (w * 1.4), MAP_H / (h * 1.4))));
+          const cx = (x0 + x1) / 2;
+          const cy = (y0 + y1) / 2;
+          setView(clampView({ k, x: MAP_W / 2 - cx * k, y: MAP_H / 2 - cy * k }));
         }}
         onPointerLeave={() => setTip(null)}
         onDoubleClick={(event) => {
@@ -482,19 +517,17 @@ export function CountyMap() {
               showStates={showStates}
             />
           ) : null}
-          {zipDots.length > 0 ? (
-            <g>
-              {[...zipDots]
-                .sort((a, b) => lightness(b.color) - lightness(a.color))
-                .map((dot) => (
+          {placeDots.length > 0 ? (
+            <g pointerEvents="none">
+              {placeDots.map((dot) => (
                 <circle
-                  key={dot.zip}
+                  key={dot.id}
                   cx={dot.x}
                   cy={dot.y}
-                  r={4.5 / view.k}
+                  r={5.5 / view.k}
                   fill={dot.color}
                   stroke="#fff"
-                  strokeWidth={1 / view.k}
+                  strokeWidth={1.2 / view.k}
                 />
               ))}
             </g>
