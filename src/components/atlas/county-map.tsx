@@ -22,6 +22,8 @@ import { shownPaint, useAtlas } from "@/lib/atlas/store";
 import type { AtlasLayer, CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
 import { lookupZip } from "@/lib/atlas/zips";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
+import { CITIES } from "@/lib/atlas/cities";
+import interstates from "@/data/interstates.json";
 import { cn } from "@/lib/cn";
 
 function lightness(color: string): number {
@@ -470,6 +472,16 @@ export function CountyMap() {
       >
         <rect width={MAP_W} height={MAP_H} fill="var(--color-field)" />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          <path
+            d={interstates.d}
+            fill="none"
+            stroke="var(--color-road)"
+            strokeWidth={0.65}
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            pointerEvents="none"
+          />
           {shapeList && borders ? (
             <CountyShapes
               shapes={shapeList}
@@ -539,6 +551,35 @@ export function CountyMap() {
                 </g>
               ))
             : null}
+          {CITIES.filter((city) => (view.k < 1.8 ? city.rank <= 16 : view.k < 3.4 ? city.rank <= 32 : true)).map(
+            (city) => {
+              const point = projectPoint(city.lon, city.lat);
+              if (!point) return null;
+              return (
+                <g
+                  key={city.name}
+                  transform={`translate(${point[0]} ${point[1]}) scale(${1 / view.k})`}
+                  pointerEvents="none"
+                >
+                  <circle r={1.5} fill="var(--color-ink)" fillOpacity={0.4} />
+                  <text
+                    x={4.5}
+                    y={0.4}
+                    fill="var(--color-ink)"
+                    fillOpacity={0.58}
+                    fontSize={city.rank <= 16 ? 9 : 8}
+                    fontFamily="var(--font-sans)"
+                    dominantBaseline="middle"
+                    stroke="var(--color-field)"
+                    strokeWidth={2.4}
+                    paintOrder="stroke"
+                  >
+                    {city.name}
+                  </text>
+                </g>
+              );
+            },
+          )}
         </g>
       </svg>
 
