@@ -24,7 +24,6 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const selectedFips = useAtlas((state) => state.selectedFips);
   const toggleLayer = useAtlas((state) => state.toggleLayer);
   const removeLayer = useAtlas((state) => state.removeLayer);
-  const setPaint = useAtlas((state) => state.setPaint);
   const setFocus = useAtlas((state) => state.setFocus);
   const focusId = useAtlas((state) => state.focusId);
   const gap = useAtlas((state) => state.gap);
@@ -129,7 +128,6 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {layers.map((layer) => {
-              const coloring = layer.kind === "counties" && layer.id === paint?.id;
               return (
                 <li
                   key={layer.id}
@@ -192,38 +190,25 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                       ))}
                     </div>
                   ) : layer.kind === "counties" ? (
-                    <div className="mb-1 ml-12">
-                      <button
-                        type="button"
-                        onClick={() => setPaint(layer.id)}
-                        className={cn(
-                          "rounded-full px-2.5 py-1 text-xs",
-                          coloring ? "bg-accent text-accent-ink" : "text-muted",
-                        )}
-                        aria-pressed={coloring}
-                      >
-                        {coloring ? "Numbers" : "Use for numbers"}
-                      </button>
-                      <div className="mt-1.5 grid grid-cols-4 gap-1">
-                        {RAMP_IDS.map((ramp) => (
-                          <button
-                            key={ramp}
-                            type="button"
-                            aria-label={RAMPS[ramp].name}
-                            title={RAMPS[ramp].name}
-                            aria-pressed={layer.ramp === ramp}
-                            onClick={() => {
-                              setFocus(layer.id);
-                              patchCounty(layer.id, { ramp });
-                            }}
-                            className={cn(
-                              "h-3.5 rounded-full",
-                              layer.ramp === ramp && "ring-2 ring-ink ring-offset-1 ring-offset-paper",
-                            )}
-                            style={{ background: `linear-gradient(90deg, ${RAMPS[ramp].stops.join(", ")})` }}
-                          />
-                        ))}
-                      </div>
+                    <div className="mb-1 ml-12 flex flex-wrap gap-1">
+                      {RAMP_IDS.map((ramp) => (
+                        <button
+                          key={ramp}
+                          type="button"
+                          aria-label={RAMPS[ramp].name}
+                          title={RAMPS[ramp].name}
+                          aria-pressed={layer.ramp === ramp}
+                          onClick={() => {
+                            setFocus(layer.id);
+                            patchCounty(layer.id, { ramp });
+                          }}
+                          className={cn(
+                            "size-5 rounded-full",
+                            layer.ramp === ramp && "ring-2 ring-ink ring-offset-2 ring-offset-paper",
+                          )}
+                          style={{ background: RAMPS[ramp].stops[2] }}
+                        />
+                      ))}
                     </div>
                   ) : (
                     <div className="mb-1 ml-12 flex flex-col gap-1.5">

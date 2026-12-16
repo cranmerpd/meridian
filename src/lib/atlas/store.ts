@@ -52,7 +52,30 @@ type AtlasState = Persisted & {
   mergePlaces: (extra: Record<string, string>) => void;
   loadSample: () => void;
   loadView: (next: Persisted) => void;
+  notice: string | null;
+  clearNotice: () => void;
 };
+
+function soleGradient(layers: AtlasLayer[], preferredId: string | null): { layers: AtlasLayer[]; turnedOff: string[] } {
+  const visible = layers.filter((layer) => layer.kind === "counties" && !layer.outline && layer.visible);
+  if (visible.length <= 1) return { layers, turnedOff: [] };
+  const keep = visible.find((layer) => layer.id === preferredId)?.id ?? visible[0]!.id;
+  const turnedOff: string[] = [];
+  return {
+    turnedOff,
+    layers: layers.map((layer) => {
+      if (layer.kind !== "counties" || layer.outline || !layer.visible || layer.id === keep) return layer;
+      turnedOff.push(layer.name);
+      return { ...layer, visible: false };
+    }),
+  };
+}
+
+function turnedOffNote(names: string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return `${names[0]} turned off`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} turned off`;
+}
 
 function paintFrom(layers: AtlasLayer[], current: string | null): string | null {
   const counties = layers.filter(
@@ -133,13 +156,25 @@ function persist(state: AtlasState) {
 export const useAtlas = create<AtlasState>((set, get) => ({
   ...freshSample(),
   hydrated: false,
+  notice: null,
   selectedFips: null,
   view: { x: 0, y: 0, k: 1 },
   rank: "high",
   hydrate: () => {
     if (get().hydrated) return;
     const saved = load();
-    set(saved ? { ...saved, hydrated: true } : { hydrated: true });
+    if (!saved) {
+      set({ hydrated: true, notice: null });
+      return;
+    }
+    const sole = soleGradient(saved.layers, saved.paintId);
+    set({
+      ...saved,
+      layers: sole.layers,
+      paintId: paintFrom(sole.layers, saved.paintId),
+      notice: null,
+      hydrated: true,
+    });
   },
   setView: (view) => set({ view }),
   setDotScale: (dotScale) => set({ dotScale }),
@@ -153,17 +188,24 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   addLayers: (incoming) => {
     keepStaged(incoming.map((layer) => layer.id));
     set((state) => {
-      const layers = [
+      const added = incoming.find((layer) => layer.kind === "counties" && !layer.outline);
+      let layers = [
         ...incoming,
         ...state.layers.map((layer) =>
           layer.fileName === "sample" ? { ...layer, visible: false } : layer,
         ),
       ];
-      const painted = incoming.find((layer) => layer.kind === "counties" && !layer.outline);
+      let notice: string | null = null;
+      if (added) {
+        const sole = soleGradient(layers, added.id);
+        layers = sole.layers;
+        notice = turnedOffNote(sole.turnedOff);
+      }
       return {
         layers,
-        paintId: painted?.id ?? paintFrom(layers, state.paintId),
+        paintId: added?.id ?? paintFrom(layers, state.paintId),
         focusId: incoming[0]?.id ?? state.focusId,
+        notice,
       };
     });
   },
@@ -180,11 +222,26 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   },
   toggleLayer: (id) =>
     set((state) => {
-      const layers = state.layers.map((layer) =>
+      const target = state.layers.find((layer) => layer.id === id);
+      if (!target) return {};
+      const turningOn = !target.visible && target.kind === "counties" && !target.outline;
+      let layers = state.layers.map((layer) =>
         layer.id === id ? { ...layer, visible: !layer.visible } : layer,
       );
-      return { layers, paintId: paintFrom(layers, state.paintId) };
+      let notice: string | null = null;
+      if (turningOn) {
+        const sole = soleGradient(layers, id);
+        layers = sole.layers;
+        notice = turnedOffNote(sole.turnedOff);
+      }
+      return {
+        layers,
+        paintId: turningOn ? id : paintFrom(layers, state.paintId),
+        focusId: turningOn ? id : state.focusId,
+        notice,
+      };
     }),
+  clearNotice: () => set({ notice: null }),
   setPaint: (id) => set({ paintId: id, focusId: id }),
   setFocus: (id) => set({ focusId: id }),
   patchCounty: (id, patch) =>

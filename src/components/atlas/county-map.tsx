@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { buildScale, categoryPalette, colorFor, formatNum, layerColor, mixWeighted } from "@/lib/atlas/color";
+import { buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
 import { coveredSet, marketName, visibleValues, type Gap } from "@/lib/atlas/gap";
 import {
   BASE_RADIUS,
@@ -53,6 +53,7 @@ const CountyShapes = memo(function CountyShapes({
   borders,
   fills,
   outlines,
+  opacity,
   selectedFips,
   showStates,
 }: {
@@ -60,6 +61,7 @@ const CountyShapes = memo(function CountyShapes({
   borders: CountyBorders;
   fills: string[];
   outlines: { id: string; d: string; color: string; opacity: number }[];
+  opacity: number;
   selectedFips: string | null;
   showStates: boolean;
 }) {
@@ -80,6 +82,7 @@ const CountyShapes = memo(function CountyShapes({
             d={shape.d}
             fill={fill}
             stroke="none"
+            opacity={fill === "transparent" ? 1 : opacity}
           />
         );
       })}
@@ -165,6 +168,8 @@ export function CountyMap() {
   const setView = useAtlas((state) => state.setView);
   const select = useAtlas((state) => state.select);
   const setShowStates = useAtlas((state) => state.setShowStates);
+  const notice = useAtlas((state) => state.notice);
+  const clearNotice = useAtlas((state) => state.clearNotice);
   const [shapeList, setShapeList] = useState<CountyShape[] | null>(null);
   const [borders, setBorders] = useState<CountyBorders | null>(null);
 
@@ -184,41 +189,21 @@ export function CountyMap() {
   }, [paint, covered, gap]);
 
   const fills = useMemo(() => {
-    const painters = layers.filter(
-      (layer): layer is CountyLayer => layer.kind === "counties" && !layer.outline && layer.visible,
-    );
-    const prepared = painters.map((layer) => {
-      const values = visibleValues(layer, covered, gap);
-      const weight = layer.opacity ?? 1;
-      if (layer.colorBy === "category" && layer.categories && gap === "all") {
-        const palette = categoryPalette(Object.values(layer.categories));
-        return {
-          weight,
-          colorAt: (fips: string) => {
-            const name = layer.categories?.[fips];
-            return name ? (palette.get(name) ?? null) : null;
-          },
-        };
-      }
-      const scale = buildScale(Object.values(values), layer.mode, layer.classes);
-      return {
-        weight,
-        colorAt: (fips: string) => {
-          const value = values[fips];
-          if (value == null) return null;
-          return colorFor(value, scale, layer.ramp, layer.mode, layer.classes);
-        },
-      };
-    });
+    if (!paint || !paint.visible) return placed.map(() => "transparent");
+    if (paint.colorBy === "category" && paint.categories && gap === "all") {
+      const palette = categoryPalette(Object.values(paint.categories));
+      return placed.map((county) => {
+        const name = paint.categories?.[county.fips];
+        return name ? (palette.get(name) ?? "transparent") : "transparent";
+      });
+    }
+    const scale = buildScale(Object.values(shown), paint.mode, paint.classes);
     return placed.map((county) => {
-      const parts: { hex: string; weight: number }[] = [];
-      for (const painter of prepared) {
-        const hex = painter.colorAt(county.fips);
-        if (hex?.startsWith("#")) parts.push({ hex, weight: painter.weight });
-      }
-      return parts.length === 0 ? "transparent" : mixWeighted(parts);
+      const value = shown[county.fips];
+      if (value == null) return "transparent";
+      return colorFor(value, scale, paint.ramp, paint.mode, paint.classes);
     });
-  }, [layers, covered, gap]);
+  }, [paint, shown, gap]);
 
   const outlines = useMemo(() => {
     if (!shapeList) return [];
@@ -338,6 +323,12 @@ export function CountyMap() {
   }, []);
 
   useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(clearNotice, 3400);
+    return () => window.clearTimeout(timer);
+  }, [notice, clearNotice]);
+
+  useEffect(() => {
     let live = true;
     void ensureCountyShapes().then(() => {
       if (!live) return;
@@ -375,6 +366,14 @@ export function CountyMap() {
 
   return (
     <div className="relative h-full min-h-0 w-full bg-field">
+      {notice ? (
+        <div
+          role="status"
+          className="absolute top-3 left-1/2 z-20 max-w-sm -translate-x-1/2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-ink shadow-float"
+        >
+          {notice}
+        </div>
+      ) : null}
       <svg
         ref={svgRef}
         viewBox={`0 0 ${MAP_W} ${MAP_H}`}
@@ -477,6 +476,7 @@ export function CountyMap() {
               borders={borders}
               fills={fills}
               outlines={outlines}
+              opacity={paint?.opacity ?? 1}
               selectedFips={selectedFips}
               showStates={showStates}
             />
@@ -821,7 +821,6 @@ function LayerReadout({
       <p className="truncate text-xs text-muted">{layer.name}</p>
       {gap === "inside" ? <p className="text-xs text-muted">Inside the markets</p> : null}
       {gap === "outside" ? <p className="text-xs text-muted">Outside the markets</p> : null}
-      {layer.id !== coloring ? <p className="text-xs text-muted">Numbers follow another layer</p> : null}
       <div
         className="mt-1.5 h-2.5 rounded-full"
         style={{ background: `linear-gradient(90deg, ${legendParts(scale, layer.ramp)})` }}

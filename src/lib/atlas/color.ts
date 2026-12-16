@@ -146,27 +146,6 @@ export function colorFor(
   return mixStops(stops, eased);
 }
 
-export function mixWeighted(parts: { hex: string; weight: number }[]): string {
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-  let weight = 0;
-  let remain = 1;
-  for (const part of parts) {
-    const share = Math.min(1, Math.max(0, part.weight));
-    if (share <= 0) continue;
-    const [r, g, b] = hexToRgb(part.hex);
-    red += r * share;
-    green += g * share;
-    blue += b * share;
-    weight += share;
-    remain *= 1 - share;
-  }
-  if (weight <= 0) return "transparent";
-  const alpha = Math.round((1 - remain) * 255);
-  return `#${channel(red / weight)}${channel(green / weight)}${channel(blue / weight)}${channel(alpha)}`;
-}
-
 export function formatNum(value: number): string {
   const abs = Math.abs(value);
   const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
