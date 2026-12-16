@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { Gap } from "@/lib/atlas/gap";
-import { partnerLayers } from "@/lib/atlas/partner";
-import { forgetRoster, keepStaged, restoreRosters } from "@/lib/atlas/roster";
+import { bundledLayers, bundledRosters, LMS_KEY } from "@/lib/atlas/lms";
+import { forgetRoster, keepStaged, rememberRosters, restoreRosters } from "@/lib/atlas/roster";
 import { sampleCountyLayer, samplePinLayer } from "@/lib/atlas/sample";
 import type { Agg, AtlasLayer, ClassMode, CountyLayer, PinIcon, RampId } from "@/lib/atlas/types";
 
@@ -92,12 +92,11 @@ export function shownPaint(layers: AtlasLayer[], paintId: string | null): County
 }
 
 function freshSample(): Persisted {
-  const layers = partnerLayers();
-  const paint = layers.find((layer) => layer.id === "partner-markets");
+  const layers = bundledLayers();
   return {
     layers,
-    paintId: paint?.kind === "counties" ? paint.id : paintFrom(layers, null),
-    focusId: paint?.kind === "counties" ? paint.id : paintFrom(layers, null),
+    paintId: "lms-active",
+    focusId: "lms-active",
     showStates: true,
     showLabels: false,
     dotScale: 1,
@@ -163,8 +162,38 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   rank: "high",
   hydrate: () => {
     if (get().hydrated) return;
-    const saved = load();
     restoreRosters();
+    rememberRosters(bundledRosters());
+    const saved = load();
+    let stamped = false;
+    try {
+      stamped = localStorage.getItem(LMS_KEY) === "1";
+    } catch {
+      stamped = false;
+    }
+    if (saved && !stamped) {
+      try {
+        localStorage.setItem(LMS_KEY, "1");
+      } catch {
+        /* the sheets still load for this visit */
+      }
+      set({
+        ...saved,
+        layers: bundledLayers(),
+        paintId: "lms-active",
+        focusId: "lms-active",
+        notice: null,
+        hydrated: true,
+      });
+      return;
+    }
+    if (!stamped) {
+      try {
+        localStorage.setItem(LMS_KEY, "1");
+      } catch {
+        /* next visit will load the same built-in sheets */
+      }
+    }
     if (!saved) {
       set({ hydrated: true, notice: null });
       return;

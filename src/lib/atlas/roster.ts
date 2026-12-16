@@ -37,6 +37,32 @@ export function stageRoster(id: string, rows: Record<string, AccountLine[]>): vo
   staged = { id, rows };
 }
 
+export function consumeStaged(): { id: string; rows: Record<string, AccountLine[]> } | null {
+  const current = staged;
+  staged = null;
+  return current;
+}
+
+export function rememberRosters(entries: Record<string, Record<string, AccountLine[]>>): void {
+  let changed = false;
+  for (const [id, rows] of Object.entries(entries)) {
+    if (!rows || kept.has(id)) continue;
+    const copy: Record<string, AccountLine[]> = {};
+    for (const [fips, lines] of Object.entries(rows)) {
+      if (!Array.isArray(lines)) continue;
+      copy[fips] = lines.map((line) => ({
+        name: String(line.name ?? ""),
+        zip: String(line.zip ?? ""),
+        city: String(line.city ?? ""),
+        value: typeof line.value === "number" && Number.isFinite(line.value) ? line.value : null,
+      }));
+    }
+    kept.set(id, copy);
+    changed = true;
+  }
+  if (changed) writeRosters();
+}
+
 export function keepStaged(ids: string[]): void {
   if (staged && ids.includes(staged.id)) kept.set(staged.id, staged.rows);
   staged = null;
