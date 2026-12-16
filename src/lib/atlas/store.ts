@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { partnerLayers } from "@/lib/atlas/partner";
 import { sampleCountyLayer, samplePinLayer } from "@/lib/atlas/sample";
-import type { Agg, AtlasLayer, ClassMode, CountyLayer, RampId } from "@/lib/atlas/types";
+import type { Agg, AtlasLayer, ClassMode, CountyLayer, PinIcon, RampId } from "@/lib/atlas/types";
 
 const STORAGE_KEY = "meridian.atlas.v2";
 
@@ -13,6 +13,7 @@ type Persisted = {
   showStates: boolean;
   showLabels: boolean;
   dotScale: number;
+  pinScale: number;
   places: Record<string, string>;
 };
 
@@ -24,6 +25,7 @@ type AtlasState = Persisted & {
   hydrate: () => void;
   setView: (view: ViewState) => void;
   setDotScale: (dotScale: number) => void;
+  setPinScale: (pinScale: number) => void;
   setShowStates: (showStates: boolean) => void;
   setShowLabels: (showLabels: boolean) => void;
   setRank: (rank: "high" | "low") => void;
@@ -37,16 +39,22 @@ type AtlasState = Persisted & {
     patch: Partial<Pick<CountyLayer, "ramp" | "mode" | "classes" | "agg" | "colorBy">>,
   ) => void;
   patchRamp: (id: string, ramp: RampId) => void;
+  patchPin: (id: string, patch: { icon?: PinIcon; pinColor?: string }) => void;
   mergePlaces: (extra: Record<string, string>) => void;
   loadSample: () => void;
 };
 
 function paintFrom(layers: AtlasLayer[], current: string | null): string | null {
   const counties = layers.filter(
-    (layer): layer is CountyLayer => layer.kind === "counties" && !layer.outline,
+    (layer): layer is CountyLayer => layer.kind === "counties" && !layer.outline && layer.visible,
   );
   if (current && counties.some((layer) => layer.id === current)) return current;
-  return counties.find((layer) => layer.visible)?.id ?? counties[0]?.id ?? null;
+  return counties[0]?.id ?? null;
+}
+
+export function shownPaint(layers: AtlasLayer[], paintId: string | null): CountyLayer | undefined {
+  const id = paintFrom(layers, paintId);
+  return layers.find((layer): layer is CountyLayer => layer.kind === "counties" && layer.id === id);
 }
 
 function freshSample(): Persisted {
@@ -58,6 +66,7 @@ function freshSample(): Persisted {
     showStates: true,
     showLabels: false,
     dotScale: 1,
+    pinScale: 1,
     places: {},
   };
 }
@@ -74,6 +83,7 @@ function load(): Persisted | null {
       showStates: parsed.showStates !== false,
       showLabels: Boolean(parsed.showLabels),
       dotScale: typeof parsed.dotScale === "number" ? parsed.dotScale : 1,
+      pinScale: typeof parsed.pinScale === "number" ? parsed.pinScale : 0.85,
       places: parsed.places && typeof parsed.places === "object" ? parsed.places : {},
     };
   } catch {
@@ -88,6 +98,7 @@ function persist(state: AtlasState) {
     showStates: state.showStates,
     showLabels: state.showLabels,
     dotScale: state.dotScale,
+    pinScale: state.pinScale,
     places: state.places,
   };
   try {
@@ -110,6 +121,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   },
   setView: (view) => set({ view }),
   setDotScale: (dotScale) => set({ dotScale }),
+  setPinScale: (pinScale) => set({ pinScale }),
   setShowStates: (showStates) => set({ showStates }),
   setShowLabels: (showLabels) => set({ showLabels }),
   setRank: (rank) => set({ rank }),
@@ -134,11 +146,12 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       };
     }),
   toggleLayer: (id) =>
-    set((state) => ({
-      layers: state.layers.map((layer) =>
+    set((state) => {
+      const layers = state.layers.map((layer) =>
         layer.id === id ? { ...layer, visible: !layer.visible } : layer,
-      ),
-    })),
+      );
+      return { layers, paintId: paintFrom(layers, state.paintId) };
+    }),
   setPaint: (id) => set({ paintId: id }),
   patchCounty: (id, patch) =>
     set((state) => ({
@@ -149,6 +162,12 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   patchRamp: (id, ramp) =>
     set((state) => ({
       layers: state.layers.map((layer) => (layer.id === id ? { ...layer, ramp } : layer)),
+    })),
+  patchPin: (id, patch) =>
+    set((state) => ({
+      layers: state.layers.map((layer) =>
+        layer.id === id && layer.kind === "pins" ? { ...layer, ...patch } : layer,
+      ),
     })),
   mergePlaces: (extra) => set((state) => ({ places: { ...state.places, ...extra } })),
   loadSample: () =>

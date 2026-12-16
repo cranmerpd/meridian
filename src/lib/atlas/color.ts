@@ -5,23 +5,34 @@ export const QUIET = "var(--color-quiet)";
 export const RAMPS: Record<RampId, { name: string; stops: string[] }> = {
   tide: {
     name: "Tide",
-    stops: ["#d7ebe6", "#8fcdc4", "#2f8f88", "#0e5c59", "#102421"],
+    stops: ["#1f7a74", "#14615c", "#0e4844", "#0a302e", "#041614"],
   },
   ink: {
     name: "Ink",
-    stops: ["#efe6d6", "#d2b48a", "#8d7044", "#4e3d24", "#1c1915"],
+    stops: ["#8a6840", "#6b4e2e", "#4a3520", "#2e2114", "#1a120c"],
   },
   copper: {
     name: "Copper",
-    stops: ["#f6e4d4", "#e7b08a", "#c56a34", "#8a3d16", "#3c1c0d"],
+    stops: ["#b85a28", "#8f4218", "#6a2e10", "#451c0a", "#241006"],
   },
   pine: {
     name: "Pine",
-    stops: ["#e1ecd8", "#a9c896", "#5c934c", "#2a6234", "#132618"],
+    stops: ["#3d7a32", "#2c5c24", "#1e4018", "#122810", "#081408"],
   },
 };
 
 export const RAMP_IDS = Object.keys(RAMPS) as RampId[];
+
+export const PIN_COLORS = [
+  "#0e6b68",
+  "#c56a34",
+  "#2f5e9e",
+  "#a33b4a",
+  "#6b3f73",
+  "#2a6234",
+  "#1c1915",
+  "#b8860b",
+];
 
 export const CATEGORY_COLORS = [
   "#0e6b68",

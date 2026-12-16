@@ -14,6 +14,8 @@ export type County = {
 
 export type PlacedCounty = County & { x: number; y: number };
 
+export type PinIcon = "church" | "store" | "pin" | "school" | "home" | "star" | "dot";
+
 export type Pin = {
   id: string;
   lat: number;
@@ -57,6 +59,8 @@ export type PinLayer = LayerBase & {
   skipped: number;
   offMap: number;
   valueLabel: string;
+  icon?: PinIcon;
+  pinColor?: string;
 };
 
 export type AtlasLayer = CountyLayer | PinLayer;

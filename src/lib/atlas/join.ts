@@ -9,6 +9,7 @@ import type {
   CountyLayer,
   DrawMode,
   Pin,
+  PinIcon,
   PinLayer,
   PlacedCounty,
   RampId,
@@ -521,6 +522,23 @@ function coverCounties(
   return { layers: [layer], learned: {}, error: null };
 }
 
+function iconFor(name: string): PinIcon {
+  const text = name.toLowerCase();
+  if (/church|parish|chapel|ministry|worship/.test(text)) return "church";
+  if (/school|academy|college|campus/.test(text)) return "school";
+  if (/store|retail|office|depot|business|location/.test(text)) return "store";
+  if (/home|house|residence/.test(text)) return "home";
+  return "pin";
+}
+
+function pinColorFor(name: string): string {
+  const text = name.toLowerCase();
+  if (/church|parish|chapel|ministry|worship/.test(text)) return "#6b3f73";
+  if (/store|retail|office|depot/.test(text)) return "#0e6b68";
+  if (/school|academy|college/.test(text)) return "#2f5e9e";
+  return "#a33b4a";
+}
+
 function pinTitle(row: Record<string, string>): string | null {
   let store = "";
   let city = "";
@@ -551,7 +569,7 @@ export function buildLayers(
   const layers: AtlasLayer[] = [];
   const stamp = Date.now();
   const learned: Record<string, string> = {};
-  if (draft.geometryCol) return coverCounties(draft, rows);
+  if (draft.geometryCol && draft.outline) return coverCounties(draft, rows);
   if (draft.idCol && (draft.zipCol || draft.fipsCol || draft.countyCol)) {
     for (const row of rows) {
       const hit = locateRow(draft, row);
@@ -680,6 +698,13 @@ export function buildLayers(
           .join(" · ");
       }
     }
+    if (draft.outline && Object.keys(categories).length === 0) {
+      return {
+        layers: [],
+        learned,
+        error: "Outline needs a column that names the group, such as market or territory.",
+      };
+    }
     if (ambiguous > 0 && !issues.some((issue) => issue.includes("city and a county"))) {
       issues.unshift(`${ambiguous} rows were ambiguous.`);
     }
@@ -695,12 +720,8 @@ export function buildLayers(
       values,
       categories: Object.keys(categories).length > 0 ? categories : undefined,
       details: Object.keys(details).length > 0 ? details : undefined,
-      colorBy:
-        draft.valueCol && /sale|revenue|spend|amount/.test(headerKey(draft.valueCol))
-          ? "value"
-          : new Set(Object.values(categories)).size >= 3
-            ? "category"
-            : "value",
+      colorBy: draft.outline ? "category" : "value",
+      outline: draft.outline,
       matchedRows: matched,
       unmatchedRows: unmatched,
       rowCount: rows.length,
@@ -797,6 +818,8 @@ export function buildLayers(
           skipped,
           offMap,
           valueLabel: draft.pinValueCol || "Pin",
+          icon: iconFor(draft.fileName),
+          pinColor: pinColorFor(draft.fileName),
         };
         layers.push(layer);
       }

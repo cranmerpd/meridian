@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
-import { buildScale, formatNum, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
+import { buildScale, formatNum, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
 import { byFips, frameOn, placed } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
 import { COUNTY_TEMPLATE, downloadText, PIN_TEMPLATE } from "@/lib/atlas/parse";
-import { useAtlas } from "@/lib/atlas/store";
-import type { ClassMode, CountyLayer } from "@/lib/atlas/types";
+import { shownPaint, useAtlas } from "@/lib/atlas/store";
+import type { ClassMode, CountyLayer, PinIcon } from "@/lib/atlas/types";
+import { PIN_ICONS, PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { cn } from "@/lib/cn";
 
 function median(sorted: number[]): number {
@@ -24,7 +25,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const removeLayer = useAtlas((state) => state.removeLayer);
   const setPaint = useAtlas((state) => state.setPaint);
   const patchCounty = useAtlas((state) => state.patchCounty);
-  const patchRamp = useAtlas((state) => state.patchRamp);
+  const patchPin = useAtlas((state) => state.patchPin);
   const setRank = useAtlas((state) => state.setRank);
   const select = useAtlas((state) => state.select);
   const setView = useAtlas((state) => state.setView);
@@ -32,9 +33,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const showLabels = useAtlas((state) => state.showLabels);
   const setShowLabels = useAtlas((state) => state.setShowLabels);
 
-  const paint = layers.find(
-    (layer): layer is CountyLayer => layer.id === paintId && layer.kind === "counties",
-  );
+  const paint = shownPaint(layers, paintId);
 
   const reading = useMemo(() => {
     if (!paint) return null;
@@ -101,7 +100,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {layers.map((layer) => {
-              const coloring = layer.kind === "counties" && layer.id === paintId;
+              const coloring = layer.kind === "counties" && layer.id === paint?.id;
               return (
                 <li key={layer.id} className="rounded-card border border-line bg-paper px-2 py-2">
                   <div className="flex items-start gap-1">
@@ -151,21 +150,48 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                       {coloring ? "Coloring the map" : "Use for color"}
                     </button>
                   ) : (
-                    <div className="mb-1 ml-12 flex gap-1">
-                      {RAMP_IDS.map((ramp) => (
-                        <button
-                          key={ramp}
-                          type="button"
-                          aria-label={`${RAMPS[ramp].name} pins`}
-                          aria-pressed={layer.ramp === ramp}
-                          onClick={() => patchRamp(layer.id, ramp)}
-                          className={cn(
-                            "size-5 rounded-full",
-                            layer.ramp === ramp && "ring-2 ring-ink ring-offset-2 ring-offset-paper",
-                          )}
-                          style={{ background: RAMPS[ramp].stops[2] }}
-                        />
-                      ))}
+                    <div className="mb-1 ml-12 flex flex-col gap-1.5">
+                      <div className="flex gap-1">
+                        {PIN_ICONS.map((item) => {
+                          const current = iconForName(layer.name, layer.icon);
+                          const swatch = colorForName(layer.name, layer.pinColor);
+                          return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-label={item.label}
+                            title={item.label}
+                            aria-pressed={current === item.id}
+                            onClick={() => patchPin(layer.id, { icon: item.id satisfies PinIcon })}
+                            className={cn(
+                              "flex size-7 items-center justify-center rounded-md",
+                              current === item.id ? "bg-ink" : "bg-surface",
+                            )}
+                          >
+                            <svg viewBox="-10 -10 20 20" className="size-4">
+                              <PinMark icon={item.id} color={current === item.id ? "#efeae2" : swatch} size={16} />
+                            </svg>
+                          </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex gap-1">
+                        {PIN_COLORS.map((color) => (
+                          <button
+                            key={color}
+                            type="button"
+                            aria-label={`Pin color ${color}`}
+                            aria-pressed={colorForName(layer.name, layer.pinColor) === color}
+                            onClick={() => patchPin(layer.id, { pinColor: color })}
+                            className={cn(
+                              "size-5 rounded-full",
+                              colorForName(layer.name, layer.pinColor) === color &&
+                                "ring-2 ring-ink ring-offset-2 ring-offset-paper",
+                            )}
+                            style={{ background: color }}
+                          />
+                        ))}
+                      </div>
                     </div>
                   )}
                   {layer.issues.length > 0 ? (

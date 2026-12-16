@@ -13,8 +13,9 @@ import {
   statePaths,
 } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
-import { useAtlas } from "@/lib/atlas/store";
+import { shownPaint, useAtlas } from "@/lib/atlas/store";
 import type { CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
+import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { cn } from "@/lib/cn";
 
 const Dots = memo(function Dots({
@@ -47,11 +48,6 @@ const Dots = memo(function Dots({
   );
 });
 
-function pinFill(ramp: PinLayer["ramp"], value: number | null, min: number, max: number): string {
-  if (value == null || !Number.isFinite(min) || min === max) return RAMPS[ramp].stops[2]!;
-  return mixStops(RAMPS[ramp].stops, (value - min) / (max - min));
-}
-
 export function CountyMap() {
   const svgRef = useRef<SVGSVGElement>(null);
   const layers = useAtlas((state) => state.layers);
@@ -59,6 +55,8 @@ export function CountyMap() {
   const showStates = useAtlas((state) => state.showStates);
   const showLabels = useAtlas((state) => state.showLabels);
   const dotScale = useAtlas((state) => state.dotScale);
+  const pinScale = useAtlas((state) => state.pinScale);
+  const setPinScale = useAtlas((state) => state.setPinScale);
   const selectedFips = useAtlas((state) => state.selectedFips);
   const view = useAtlas((state) => state.view);
   const setView = useAtlas((state) => state.setView);
@@ -71,9 +69,7 @@ export function CountyMap() {
     null,
   );
 
-  const paint = layers.find(
-    (layer): layer is CountyLayer => layer.id === paintId && layer.kind === "counties",
-  );
+  const paint = shownPaint(layers, paintId);
 
   const radius = BASE_RADIUS * dotScale;
 
@@ -226,7 +222,7 @@ export function CountyMap() {
           }
           const mapped = toMap(event.clientX, event.clientY);
           if (!mapped) return;
-          const pinHit = 10 / viewRef.current.k;
+          const pinHit = (14 * pinScale) / viewRef.current.k;
           let bestPin: { pin: Pin; layer: PinLayer; distance: number } | null = null;
           for (const layer of pinLayers) {
             for (const pin of layer.pins) {
@@ -313,25 +309,16 @@ export function CountyMap() {
             />
           ) : null}
           {pinLayers.map((layer) => {
-            let min = Infinity;
-            let max = -Infinity;
-            for (const pin of layer.pins) {
-              if (pin.value == null) continue;
-              if (pin.value < min) min = pin.value;
-              if (pin.value > max) max = pin.value;
-            }
+            const color = colorForName(layer.name, layer.pinColor);
+            const icon = iconForName(layer.name, layer.icon);
             return (
-            <g key={layer.id}>
-              {layer.pins.map((pin) => (
-                <g
-                  key={pin.id}
-                  transform={`translate(${pin.x} ${pin.y}) scale(${1 / view.k})`}
-                >
-                  <circle r={9} fill={pinFill(layer.ramp, pin.value, min, max)} stroke="var(--color-ink)" strokeWidth={1.25} />
-                  <circle r={3.2} fill="var(--color-surface)" />
-                </g>
-              ))}
-            </g>
+              <g key={layer.id}>
+                {layer.pins.map((pin) => (
+                  <g key={pin.id} transform={`translate(${pin.x} ${pin.y}) scale(${1 / view.k})`}>
+                    <PinMark icon={icon} color={color} size={16 * pinScale} />
+                  </g>
+                ))}
+              </g>
             );
           })}
           {showLabels && view.k >= 1.6
@@ -387,6 +374,19 @@ export function CountyMap() {
               value={dotScale}
               aria-label="Dot size"
               onChange={(event) => setDotScale(Number(event.target.value))}
+              className="h-1 w-20 accent-accent"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Pins
+            <input
+              type="range"
+              min={0.55}
+              max={1.8}
+              step={0.05}
+              value={pinScale}
+              aria-label="Pin size"
+              onChange={(event) => setPinScale(Number(event.target.value))}
               className="h-1 w-20 accent-accent"
             />
           </label>

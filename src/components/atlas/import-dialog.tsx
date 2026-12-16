@@ -184,6 +184,32 @@ function ImportForm({
             <p className="text-sm text-ink">{preview?.error}</p>
           )}
 
+          {draft.geometryCol ? null : (
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => patch({ mode: "counties", outline: false })}
+                className={!draft.outline && draft.mode !== "pins" ? "h-10 rounded-lg bg-ink text-sm text-paper" : "h-10 rounded-lg bg-paper text-sm text-muted"}
+              >
+                Gradient
+              </button>
+              <button
+                type="button"
+                disabled={!draft.categoryCol}
+                onClick={() => patch({ mode: "counties", outline: true })}
+                className={draft.outline ? "h-10 rounded-lg bg-ink text-sm text-paper disabled:opacity-40" : "h-10 rounded-lg bg-paper text-sm text-muted disabled:opacity-40"}
+              >
+                Outline
+              </button>
+              <button
+                type="button"
+                onClick={() => patch({ mode: "pins", outline: false })}
+                className={draft.mode === "pins" ? "h-10 rounded-lg bg-ink text-sm text-paper" : "h-10 rounded-lg bg-paper text-sm text-muted"}
+              >
+                Pins
+              </button>
+            </div>
+          )}
           {unplaced ? (
             <button
               type="button"
@@ -194,7 +220,7 @@ function ImportForm({
             </button>
           ) : (
             <button type="submit" className="h-12 rounded-lg bg-accent text-sm font-medium text-accent-ink">
-              {outlined ? "Outline the markets" : draft.mode === "pins" ? "Drop the pins" : draft.activeOnly ? "Show who bought" : "Show on the map"}
+              {outlined ? "Outline the markets" : draft.mode === "pins" ? "Drop the pins" : "Show on the map"}
             </button>
           )}
 
@@ -274,7 +300,8 @@ function makeDraft(sheets: TableSheet[], file: File, sheetIndex: number): Draft 
   const guess = guessColumns(columns, rows);
   const geometryCol = guessGeometryColumn(columns, rows);
   const storeCol = columns.some((column) => /^(store|store number|store #)$/i.test(column.trim()));
-  const mode: DrawMode = !geometryCol && storeCol && guess.zipCol ? "pins" : "counties";
+  const coverage = Boolean(geometryCol) || (/market|territor|coverage/i.test(file.name) && Boolean(guess.categoryCol));
+  const mode: DrawMode = !coverage && storeCol && guess.zipCol ? "pins" : "counties";
   return {
     sheets,
     sheetIndex,
@@ -285,8 +312,8 @@ function makeDraft(sheets: TableSheet[], file: File, sheetIndex: number): Draft 
     countyCol: guess.countyCol,
     stateCol: guess.stateCol,
     zipCol: guess.zipCol,
-    categoryCol: "",
-    leaderCol: "",
+    categoryCol: guess.categoryCol,
+    leaderCol: guess.leaderCol,
     valueCol: "",
     agg: "count",
     latCol: guess.latCol,
@@ -298,7 +325,7 @@ function makeDraft(sheets: TableSheet[], file: File, sheetIndex: number): Draft 
     activeOnly: false,
     geometryCol,
     nameCol: guessNameColumn(columns),
-    outline: Boolean(geometryCol),
+    outline: coverage,
     ramp: "tide",
     pinRamp: "ink",
     classMode: "quantile",
