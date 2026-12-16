@@ -1,5 +1,7 @@
 import { create } from "zustand";
+import type { Gap } from "@/lib/atlas/gap";
 import { partnerLayers } from "@/lib/atlas/partner";
+import { forgetRoster, keepStaged } from "@/lib/atlas/roster";
 import { sampleCountyLayer, samplePinLayer } from "@/lib/atlas/sample";
 import type { Agg, AtlasLayer, ClassMode, CountyLayer, PinIcon, RampId } from "@/lib/atlas/types";
 
@@ -15,6 +17,7 @@ type Persisted = {
   showLabels: boolean;
   dotScale: number;
   pinScale: number;
+  gap: Gap;
   places: Record<string, string>;
 };
 
@@ -27,6 +30,7 @@ type AtlasState = Persisted & {
   setView: (view: ViewState) => void;
   setDotScale: (dotScale: number) => void;
   setPinScale: (pinScale: number) => void;
+  setGap: (gap: Gap) => void;
   setShowStates: (showStates: boolean) => void;
   setShowLabels: (showLabels: boolean) => void;
   setRank: (rank: "high" | "low") => void;
@@ -44,6 +48,7 @@ type AtlasState = Persisted & {
   patchPin: (id: string, patch: { icon?: PinIcon; pinColor?: string }) => void;
   mergePlaces: (extra: Record<string, string>) => void;
   loadSample: () => void;
+  loadView: (next: Persisted) => void;
 };
 
 function paintFrom(layers: AtlasLayer[], current: string | null): string | null {
@@ -70,6 +75,7 @@ function freshSample(): Persisted {
     showLabels: false,
     dotScale: 1,
     pinScale: 1,
+    gap: "all",
     places: {},
   };
 }
@@ -91,6 +97,7 @@ function load(): Persisted | null {
       showLabels: Boolean(parsed.showLabels),
       dotScale: typeof parsed.dotScale === "number" ? parsed.dotScale : 1,
       pinScale: typeof parsed.pinScale === "number" ? parsed.pinScale : 0.85,
+      gap: parsed.gap === "inside" || parsed.gap === "outside" ? parsed.gap : "all",
       places: parsed.places && typeof parsed.places === "object" ? parsed.places : {},
     };
   } catch {
@@ -107,6 +114,7 @@ function persist(state: AtlasState) {
     showLabels: state.showLabels,
     dotScale: state.dotScale,
     pinScale: state.pinScale,
+    gap: state.gap,
     places: state.places,
   };
   try {
@@ -130,11 +138,13 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   setView: (view) => set({ view }),
   setDotScale: (dotScale) => set({ dotScale }),
   setPinScale: (pinScale) => set({ pinScale }),
+  setGap: (gap) => set({ gap }),
   setShowStates: (showStates) => set({ showStates }),
   setShowLabels: (showLabels) => set({ showLabels }),
   setRank: (rank) => set({ rank }),
   select: (selectedFips) => set({ selectedFips }),
-  addLayers: (incoming) =>
+  addLayers: (incoming) => {
+    keepStaged(incoming.map((layer) => layer.id));
     set((state) => {
       const layers = [
         ...incoming,
@@ -148,8 +158,10 @@ export const useAtlas = create<AtlasState>((set, get) => ({
         paintId: painted?.id ?? paintFrom(layers, state.paintId),
         focusId: incoming[0]?.id ?? state.focusId,
       };
-    }),
-  removeLayer: (id) =>
+    });
+  },
+  removeLayer: (id) => {
+    forgetRoster(id);
     set((state) => {
       const layers = state.layers.filter((layer) => layer.id !== id);
       return {
@@ -157,7 +169,8 @@ export const useAtlas = create<AtlasState>((set, get) => ({
         paintId: state.paintId === id ? paintFrom(layers, null) : state.paintId,
         focusId: state.focusId === id ? (layers[0]?.id ?? null) : state.focusId,
       };
-    }),
+    });
+  },
   toggleLayer: (id) =>
     set((state) => {
       const layers = state.layers.map((layer) =>
@@ -203,6 +216,22 @@ export const useAtlas = create<AtlasState>((set, get) => ({
         layers: [...additions, ...state.layers],
         paintId: additions.find((layer) => layer.kind === "counties")?.id ?? state.paintId,
       };
+    }),
+  loadView: (next) =>
+    set({
+      layers: next.layers,
+      paintId: paintFrom(next.layers, next.paintId),
+      focusId:
+        next.focusId && next.layers.some((layer) => layer.id === next.focusId)
+          ? next.focusId
+          : paintFrom(next.layers, next.paintId),
+      showStates: next.showStates !== false,
+      showLabels: Boolean(next.showLabels),
+      dotScale: typeof next.dotScale === "number" ? next.dotScale : 1,
+      pinScale: typeof next.pinScale === "number" ? next.pinScale : 1,
+      gap: next.gap === "inside" || next.gap === "outside" ? next.gap : "all",
+      places: next.places && typeof next.places === "object" ? next.places : {},
+      selectedFips: null,
     }),
 }));
 

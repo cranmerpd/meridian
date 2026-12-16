@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { buildScale, formatNum, layerColor, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
+import { coveredSet, visibleValues } from "@/lib/atlas/gap";
 import { byFips, frameOn, placed } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
 import { COUNTY_TEMPLATE, downloadText, PIN_TEMPLATE } from "@/lib/atlas/parse";
@@ -26,6 +27,9 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const setPaint = useAtlas((state) => state.setPaint);
   const setFocus = useAtlas((state) => state.setFocus);
   const focusId = useAtlas((state) => state.focusId);
+  const gap = useAtlas((state) => state.gap);
+  const loadView = useAtlas((state) => state.loadView);
+  const viewFile = useRef<HTMLInputElement>(null);
   const patchCounty = useAtlas((state) => state.patchCounty);
   const patchPin = useAtlas((state) => state.patchPin);
   const setRank = useAtlas((state) => state.setRank);
@@ -41,7 +45,8 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
 
   const reading = useMemo(() => {
     if (!readingLayer || readingLayer.kind !== "counties") return null;
-    const entries = Object.entries(readingLayer.values)
+    const values = readingLayer.outline ? readingLayer.values : visibleValues(readingLayer, coveredSet(layers), gap);
+    const entries = Object.entries(values)
       .map(([fips, value]) => ({ fips, value, county: byFips.get(fips) }))
       .filter((entry): entry is { fips: string; value: number; county: NonNullable<typeof entry.county> } =>
         Boolean(entry.county),
@@ -56,8 +61,27 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
       median: median(numbers),
       peak: numbers[numbers.length - 1] ?? 0,
       covered: entries.length,
+      values,
     };
-  }, [readingLayer, rank]);
+  }, [readingLayer, rank, layers, gap]);
+
+  function saveView() {
+    const state = useAtlas.getState();
+    downloadText(
+      "meridian-view.json",
+      JSON.stringify({
+        layers: state.layers,
+        paintId: state.paintId,
+        focusId: state.focusId,
+        showStates: state.showStates,
+        showLabels: state.showLabels,
+        dotScale: state.dotScale,
+        pinScale: state.pinScale,
+        gap: state.gap,
+        places: state.places,
+      }),
+    );
+  }
 
   function focusCounty(fips: string) {
     const county = byFips.get(fips);
@@ -272,7 +296,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
               <Stat label="Median" value={formatNum(reading.median)} />
               <Stat label="Counties" value={reading.covered.toLocaleString()} />
             </dl>
-            <Histogram values={Object.values(readingLayer.values)} rampStops={RAMPS[readingLayer.ramp].stops} mode={readingLayer.mode} classes={readingLayer.classes} />
+            <Histogram values={Object.values(reading.values)} rampStops={RAMPS[readingLayer.ramp].stops} mode={readingLayer.mode} classes={readingLayer.classes} />
             <div className="mt-3 flex gap-1">
               <ClassButton active={rank === "high"} onClick={() => setRank("high")} label="Highest" />
               <ClassButton active={rank === "low"} onClick={() => setRank("low")} label="Quietest" />
@@ -319,6 +343,32 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
           {showLabels ? "Hide state tags" : "State tags when zoomed"}
         </button>
         <div className="flex gap-3">
+          <button type="button" onClick={saveView} className="text-sm text-muted">
+            Save view
+          </button>
+          <button type="button" onClick={() => viewFile.current?.click()} className="text-sm text-muted">
+            Open view
+          </button>
+          <input
+            ref={viewFile}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              void file.text().then((text) => {
+                try {
+                  const parsed = JSON.parse(text) as { layers?: unknown };
+                  if (!parsed || !Array.isArray(parsed.layers)) return;
+                  loadView(parsed as Parameters<typeof loadView>[0]);
+                } catch {
+                  /* Not a view file. */
+                }
+              });
+            }}
+          />
           <button
             type="button"
             onClick={() => downloadText("meridian-counties.csv", COUNTY_TEMPLATE)}

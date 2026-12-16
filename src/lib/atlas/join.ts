@@ -1,4 +1,5 @@
 import { layerColor } from "@/lib/atlas/color";
+import { stageRoster, type AccountLine } from "@/lib/atlas/roster";
 import { byFips, placed, projectPoint, STATE_NAME } from "@/lib/atlas/geo";
 import { parseNumber } from "@/lib/atlas/parse";
 import { lookupZip, zip5 } from "@/lib/atlas/zips";
@@ -442,6 +443,13 @@ function locateRow(
   return null;
 }
 
+function cityOf(row: Record<string, string>): string {
+  for (const [key, value] of Object.entries(row)) {
+    if (headerKey(key) === "city") return value.trim();
+  }
+  return "";
+}
+
 function rowLabel(draft: JoinDraft, row: Record<string, string>): string {
   const named = draft.labelCol ? (row[draft.labelCol] ?? "").trim() : "";
   if (named) return named;
@@ -610,6 +618,7 @@ export function buildLayers(
       };
     }
     const grouped = new Map<string, Acc>();
+    const lines = new Map<string, AccountLine[]>();
     const cats = new Map<string, Map<string, { n: number; leaders: Set<string> }>>();
     const issues: string[] = [];
     if (skippedInactive > 0) {
@@ -663,6 +672,20 @@ export function buildLayers(
         acc.max = Math.max(acc.max, value);
       }
       grouped.set(hit.fips, acc);
+      if (!draft.outline) {
+        const list = lines.get(hit.fips);
+        const line: AccountLine = {
+          name: rowLabel(draft, row) || "Account",
+          zip: draft.zipCol ? (zip5(row[draft.zipCol] ?? "") ?? "") : "",
+          city: cityOf(row),
+          value,
+        };
+        if (list) {
+          if (list.length < 800) list.push(line);
+        } else {
+          lines.set(hit.fips, [line]);
+        }
+      }
       const category = draft.categoryCol ? (row[draft.categoryCol] ?? "").trim() : "";
       if (category && !/^(grand total|\(blank\))$/i.test(category)) {
         const bucket = cats.get(hit.fips) ?? new Map();
@@ -736,6 +759,11 @@ export function buildLayers(
       mode: draft.classMode,
       classes: draft.classes,
     };
+    if (!draft.outline && lines.size > 0) {
+      const rowsByFips: Record<string, AccountLine[]> = {};
+      for (const [fips, list] of lines) rowsByFips[fips] = list;
+      stageRoster(layer.id, rowsByFips);
+    }
     layers.push(layer);
   }
 

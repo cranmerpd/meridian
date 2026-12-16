@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
 import { buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
+import { coveredSet, marketName, visibleValues, type Gap } from "@/lib/atlas/gap";
 import {
   BASE_RADIUS,
   MAP_H,
@@ -9,12 +10,16 @@ import {
   clampView,
   nearestCounty,
   placed,
+  projectPoint,
   stateLabels,
   statePaths,
 } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
+import { downloadText } from "@/lib/atlas/parse";
+import { hasRoster, rosterFor } from "@/lib/atlas/roster";
 import { shownPaint, useAtlas } from "@/lib/atlas/store";
 import type { AtlasLayer, CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
+import { lookupZip } from "@/lib/atlas/zips";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { cn } from "@/lib/cn";
 
@@ -57,6 +62,8 @@ export function CountyMap() {
   const showLabels = useAtlas((state) => state.showLabels);
   const dotScale = useAtlas((state) => state.dotScale);
   const pinScale = useAtlas((state) => state.pinScale);
+  const gap = useAtlas((state) => state.gap);
+  const setGap = useAtlas((state) => state.setGap);
   const setPinScale = useAtlas((state) => state.setPinScale);
   const selectedFips = useAtlas((state) => state.selectedFips);
   const view = useAtlas((state) => state.view);
@@ -74,21 +81,26 @@ export function CountyMap() {
 
   const radius = BASE_RADIUS * dotScale;
 
+  const covered = useMemo(() => coveredSet(layers), [layers]);
+  const shown = useMemo(() => {
+    if (!paint || paint.outline) return paint?.values ?? {};
+    return visibleValues(paint, covered, gap);
+  }, [paint, covered, gap]);
+
   const fills = useMemo(() => {
     if (!paint || !paint.visible) return placed.map(() => "var(--color-quiet)");
-    if (paint.colorBy === "category" && paint.categories) {
+    if (paint.colorBy === "category" && paint.categories && gap === "all") {
       const palette = categoryPalette(Object.values(paint.categories));
       return placed.map((county) => {
         const name = paint.categories?.[county.fips];
         return name ? (palette.get(name) ?? "var(--color-quiet)") : "var(--color-quiet)";
       });
     }
-    const values = Object.values(paint.values);
-    const scale = buildScale(values, paint.mode, paint.classes);
+    const scale = buildScale(Object.values(shown), paint.mode, paint.classes);
     return placed.map((county) =>
-      colorFor(paint.values[county.fips], scale, paint.ramp, paint.mode, paint.classes),
+      colorFor(shown[county.fips], scale, paint.ramp, paint.mode, paint.classes),
     );
-  }, [paint]);
+  }, [paint, shown, gap]);
 
   const strokes = useMemo(() => {
     const coverage = layers.filter(
@@ -106,6 +118,44 @@ export function CountyMap() {
   }, [layers]);
 
   const pinLayers = layers.filter((layer): layer is PinLayer => layer.kind === "pins" && layer.visible);
+  const showPins = view.k >= 2.4;
+
+  const zipDots = useMemo(() => {
+    if (!paint || paint.outline || view.k < 2 || !hasRoster(paint.id)) return [];
+    const counts = new Map<string, { n: number; lat: number; lon: number }>();
+    for (const fips of Object.keys(shown)) {
+      for (const line of rosterFor(paint.id, fips) ?? []) {
+        if (!line.zip) continue;
+        const hit = lookupZip(line.zip);
+        if (!hit) continue;
+        const slot = counts.get(line.zip) ?? { n: 0, lat: hit.lat, lon: hit.lon };
+        slot.n += 1;
+        counts.set(line.zip, slot);
+      }
+    }
+    const scale = buildScale(
+      [...counts.values()].map((slot) => slot.n),
+      paint.mode,
+      paint.classes,
+    );
+    const left = -view.x / view.k;
+    const top = -view.y / view.k;
+    const right = (MAP_W - view.x) / view.k;
+    const bottom = (MAP_H - view.y) / view.k;
+    const dots: { zip: string; x: number; y: number; color: string }[] = [];
+    for (const [zip, slot] of counts) {
+      const point = projectPoint(slot.lon, slot.lat);
+      if (!point) continue;
+      if (point[0] < left || point[0] > right || point[1] < top || point[1] > bottom) continue;
+      dots.push({
+        zip,
+        x: point[0],
+        y: point[1],
+        color: colorFor(slot.n, scale, paint.ramp, paint.mode, paint.classes),
+      });
+    }
+    return dots;
+  }, [paint, shown, view]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -298,6 +348,21 @@ export function CountyMap() {
               ))
             : null}
           <Dots fills={fills} strokes={strokes} radius={radius} />
+          {zipDots.length > 0 ? (
+            <g>
+              {zipDots.map((dot) => (
+                <circle
+                  key={dot.zip}
+                  cx={dot.x}
+                  cy={dot.y}
+                  r={4.5 / view.k}
+                  fill={dot.color}
+                  stroke="#fff"
+                  strokeWidth={1 / view.k}
+                />
+              ))}
+            </g>
+          ) : null}
           {selected ? (
             <circle
               cx={selected.x}
@@ -309,7 +374,8 @@ export function CountyMap() {
               vectorEffect="non-scaling-stroke"
             />
           ) : null}
-          {pinLayers.map((layer) => {
+          {showPins
+            ? pinLayers.map((layer) => {
             const color = colorForName(layer.name, layer.pinColor);
             const icon = iconForName(layer.name, layer.icon);
             return (
@@ -321,7 +387,8 @@ export function CountyMap() {
                 ))}
               </g>
             );
-          })}
+          })
+            : null}
           {showLabels && view.k >= 1.6
             ? stateLabels.map((label) => (
                 <g key={label.usps} transform={`translate(${label.x} ${label.y}) scale(${1 / view.k})`}>
@@ -359,9 +426,30 @@ export function CountyMap() {
         </div>
       ) : null}
 
+      {selected ? (
+        <CountyBrief
+          fips={selected.fips}
+          layer={paint}
+          market={marketName(layers, selected.fips)}
+          gap={gap}
+          inside={covered.has(selected.fips)}
+        />
+      ) : null}
+
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-stretch gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-2">
-          <LayerReadout layer={layers.find((layer) => layer.id === focusId) ?? paint} coloring={paint?.id ?? null} />
+          <GapSwitch gap={gap} setGap={setGap} enabled={covered.size > 0} />
+          <LayerReadout
+            layer={layers.find((layer) => layer.id === focusId) ?? paint}
+            coloring={paint?.id ?? null}
+            gap={gap}
+            values={shown}
+          />
+          {pinLayers.length > 0 && !showPins ? (
+            <p className="pointer-events-none w-fit rounded-card border border-line bg-surface px-3 py-2 text-xs text-muted shadow-float">
+              Zoom in to see {pinLayers.reduce((sum, layer) => sum + layer.pins.length, 0).toLocaleString()} pins
+            </p>
+          ) : null}
         </div>
         <div className="pointer-events-auto flex items-center gap-2 self-end rounded-card border border-line bg-surface px-3 py-2 shadow-float">
           <label className="flex items-center gap-2 text-xs text-muted">
@@ -419,6 +507,109 @@ export function CountyMap() {
   );
 }
 
+function GapSwitch({
+  gap,
+  setGap,
+  enabled,
+}: {
+  gap: Gap;
+  setGap: (gap: Gap) => void;
+  enabled: boolean;
+}) {
+  const options: { id: Gap; label: string }[] = [
+    { id: "all", label: "Everywhere" },
+    { id: "inside", label: "Inside markets" },
+    { id: "outside", label: "Outside markets" },
+  ];
+  return (
+    <div className="pointer-events-auto flex w-fit overflow-hidden rounded-card border border-line bg-surface shadow-float">
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          disabled={!enabled && option.id !== "all"}
+          aria-pressed={gap === option.id}
+          onClick={() => setGap(option.id)}
+          className={cn(
+            "h-9 px-2.5 text-xs disabled:opacity-40",
+            gap === option.id ? "bg-ink text-paper" : "text-muted",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CountyBrief({
+  fips,
+  layer,
+  market,
+  gap,
+  inside,
+}: {
+  fips: string;
+  layer: CountyLayer | undefined;
+  market: string | null;
+  gap: Gap;
+  inside: boolean;
+}) {
+  const county = byFips.get(fips);
+  if (!county || !layer || layer.outline) return null;
+  const place = county;
+  const lines = rosterFor(layer.id, fips);
+  const ranked = [...(lines ?? [])].sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.name.localeCompare(b.name));
+  const top = ranked.slice(0, 5);
+  const value = layer.values[fips];
+  function exportCounty() {
+    if (!lines) return;
+    const body = ["name,city,zip,value"];
+    for (const line of ranked) {
+      body.push(
+        `"${line.name.replaceAll('"', '""')}","${line.city.replaceAll('"', '""')}",${line.zip},${line.value ?? ""}`,
+      );
+    }
+    const slug = `${countyLabel(place)}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    downloadText(`${slug || "county"}.csv`, body.join("\n"));
+  }
+  return (
+    <div
+      className="absolute top-3 left-3 z-10 w-64 rounded-card border border-line bg-surface px-3 py-2 shadow-float"
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <p className="font-display text-sm text-ink">{countyLabel(place)}</p>
+      <p className="mt-0.5 text-xs text-muted">
+        {value == null ? "No rows in the coloring layer" : `${formatNum(value)} ${layer.valueLabel.toLowerCase()}`}
+        {market ? ` · ${market}` : inside ? "" : " · outside the markets"}
+      </p>
+      {gap !== "all" && value != null && ((gap === "inside" && !inside) || (gap === "outside" && inside)) ? (
+        <p className="mt-1 text-xs text-muted">Hidden by the market filter.</p>
+      ) : null}
+      {lines && top.length > 0 ? (
+        <ol className="mt-2">
+          {top.map((line) => (
+            <li key={`${line.name}-${line.zip}`} className="flex justify-between gap-2 text-xs text-ink">
+              <span className="min-w-0 truncate">{line.name}</span>
+              <span className="shrink-0 tabular-nums text-muted">{line.value == null ? line.zip : formatNum(line.value)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {lines && lines.length > 5 ? (
+        <p className="mt-1 text-xs text-muted">{lines.length - 5} more are in the export.</p>
+      ) : null}
+      {lines ? (
+        <button type="button" onClick={exportCounty} className="mt-2 text-xs text-accent">
+          Export {lines.length.toLocaleString()} {lines.length === 1 ? "row" : "rows"}
+        </button>
+      ) : (
+        <p className="mt-2 text-xs text-muted">Upload this sheet again to export the account names.</p>
+      )}
+    </div>
+  );
+}
+
 function legendParts(scale: { min: number; max: number }, ramp: CountyLayer["ramp"]): string {
   const steps = 12;
   const parts: string[] = [];
@@ -453,7 +644,17 @@ function MapButton({
   );
 }
 
-function LayerReadout({ layer, coloring }: { layer: AtlasLayer | undefined; coloring: string | null }) {
+function LayerReadout({
+  layer,
+  coloring,
+  gap,
+  values,
+}: {
+  layer: AtlasLayer | undefined;
+  coloring: string | null;
+  gap: Gap;
+  values: Record<string, number>;
+}) {
   if (!layer) {
     return (
       <div className="pointer-events-none rounded-card border border-line bg-surface px-3 py-2 text-xs text-muted shadow-float">
@@ -498,11 +699,13 @@ function LayerReadout({ layer, coloring }: { layer: AtlasLayer | undefined; colo
       </div>
     );
   }
-  const values = Object.values(layer.values);
-  const scale = buildScale(values, layer.mode, layer.classes);
+  const numbers = layer.id === coloring ? values : layer.values;
+  const scale = buildScale(Object.values(numbers), layer.mode, layer.classes);
   return (
     <div className="pointer-events-none max-w-56 rounded-card border border-line bg-surface px-3 py-2 shadow-float">
       <p className="truncate text-xs text-muted">{layer.name}</p>
+      {gap === "inside" ? <p className="text-xs text-muted">Inside the markets</p> : null}
+      {gap === "outside" ? <p className="text-xs text-muted">Outside the markets</p> : null}
       {layer.id !== coloring ? <p className="text-xs text-muted">Not coloring the map</p> : null}
       <div
         className="mt-1.5 h-2.5 rounded-full"
