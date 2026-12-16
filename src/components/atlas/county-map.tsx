@@ -35,10 +35,12 @@ const Dots = memo(function Dots({
   fills,
   strokes,
   radius,
+  zoom,
 }: {
   fills: string[];
   strokes: string[];
   radius: number;
+  zoom: number;
 }) {
   const order = placed
     .map((_, index) => index)
@@ -66,7 +68,7 @@ const Dots = memo(function Dots({
             r={radius}
             fill={fills[index]}
             stroke={strokes[index]}
-            strokeWidth={outlined ? 3 : 0.7}
+            strokeWidth={outlined ? Math.max(0.7, Math.min(2.2, radius * zoom * 0.5)) : 0.6}
             vectorEffect="non-scaling-stroke"
           />
         );
@@ -101,7 +103,7 @@ export function CountyMap() {
 
   const paint = shownPaint(layers, paintId);
 
-  const radius = BASE_RADIUS * dotScale;
+  const radius = (BASE_RADIUS * dotScale) / Math.pow(view.k, 1.65);
 
   const covered = useMemo(() => coveredSet(layers), [layers]);
   const shown = useMemo(() => {
@@ -369,7 +371,7 @@ export function CountyMap() {
                 />
               ))
             : null}
-          <Dots fills={fills} strokes={strokes} radius={radius} />
+          <Dots fills={fills} strokes={strokes} radius={radius} zoom={view.k} />
           {zipDots.length > 0 ? (
             <g>
               {[...zipDots]
@@ -391,7 +393,7 @@ export function CountyMap() {
             <circle
               cx={selected.x}
               cy={selected.y}
-              r={radius + 1.6}
+              r={radius * 1.45}
               fill="none"
               stroke="var(--color-ink)"
               strokeWidth={1.6}
