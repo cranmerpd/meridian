@@ -89,7 +89,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
           <span className="text-xs tabular-nums text-muted">{layers.length}</span>
         </div>
         <p className="mt-1 text-sm leading-snug text-pretty text-muted">
-          Market ZIPs and the 2026 store list are already here. Hide a layer without deleting it. New sheets stay in this browser.
+          Hide a layer without deleting it. A new sheet stays in this browser.
         </p>
       </div>
 
@@ -136,7 +136,9 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                       <Trash2 className="size-4" />
                     </button>
                   </div>
-                  {layer.kind === "counties" ? (
+                  {layer.kind === "counties" && layer.outline ? (
+                    <p className="mb-1 ml-12 text-xs text-muted">Outline on each county in the market</p>
+                  ) : layer.kind === "counties" ? (
                     <button
                       type="button"
                       onClick={() => setPaint(layer.id)}

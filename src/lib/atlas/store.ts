@@ -42,7 +42,9 @@ type AtlasState = Persisted & {
 };
 
 function paintFrom(layers: AtlasLayer[], current: string | null): string | null {
-  const counties = layers.filter((layer): layer is CountyLayer => layer.kind === "counties");
+  const counties = layers.filter(
+    (layer): layer is CountyLayer => layer.kind === "counties" && !layer.outline,
+  );
   if (current && counties.some((layer) => layer.id === current)) return current;
   return counties.find((layer) => layer.visible)?.id ?? counties[0]?.id ?? null;
 }
@@ -120,7 +122,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
           layer.fileName === "sample" ? { ...layer, visible: false } : layer,
         ),
       ];
-      const painted = incoming.find((layer) => layer.kind === "counties");
+      const painted = incoming.find((layer) => layer.kind === "counties" && !layer.outline);
       return { layers, paintId: painted?.id ?? paintFrom(layers, state.paintId) };
     }),
   removeLayer: (id) =>

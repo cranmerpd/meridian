@@ -1,6 +1,7 @@
 import { byFips, placed, projectPoint, STATE_NAME } from "@/lib/atlas/geo";
 import { parseNumber } from "@/lib/atlas/parse";
 import { lookupZip, zip5 } from "@/lib/atlas/zips";
+import { parseWktPolygons, polygonContains } from "@/lib/atlas/wkt";
 import type {
   Agg,
   AtlasLayer,
@@ -269,7 +270,7 @@ export function guessColumns(columns: string[], rows: Record<string, string>[]):
   const pinValueCol = valueCol;
   const canCounties = Boolean(fipsCol || countyCol || zipCol);
   const canPins = Boolean((latCol && lonCol) || zipCol);
-  const placeCol = findHeader(columns, (key) => /^(store|store number|address)$/.test(key));
+  const placeCol = findHeader(columns, (key) => /^(store|store number|store #)$/.test(key));
   const mode: DrawMode =
     latCol && lonCol && (fipsCol || countyCol || zipCol)
       ? "both"
@@ -317,6 +318,9 @@ export type JoinDraft = {
   idCol: string;
   orderCol: string;
   activeOnly: boolean;
+  geometryCol: string;
+  nameCol: string;
+  outline: boolean;
   ramp: RampId;
   pinRamp: RampId;
   classMode: ClassMode;
@@ -326,6 +330,23 @@ export type JoinDraft = {
 export type BuildOptions = {
   places?: Record<string, string>;
 };
+
+export function guessGeometryColumn(columns: string[], rows: Record<string, string>[]): string {
+  const named = findHeader(
+    columns,
+    (key) => key === "wkt" || key === "geometry" || key === "geom" || key.includes("kml"),
+  );
+  if (named) return named;
+  for (const column of columns) {
+    const sample = rows[0]?.[column] ?? "";
+    if (/POLYGON|GEOMETRYCOLLECTION|MULTIPOLYGON/i.test(sample.slice(0, 120))) return column;
+  }
+  return "";
+}
+
+export function guessNameColumn(columns: string[]): string {
+  return findHeader(columns, (key) => /^(name|market|territory|local market|region)$/.test(key));
+}
 
 export function guessIdColumn(columns: string[]): string {
   return findHeader(columns, (key) => /^(customer id|account id|acct id|cust id)$/.test(key));
@@ -435,6 +456,86 @@ function countNoun(rows: Record<string, string>[]): string {
   return "Rows";
 }
 
+function coverCounties(
+  draft: JoinDraft,
+  rows: Record<string, string>[],
+): { layers: AtlasLayer[]; error: string | null; learned: Record<string, string> } {
+  const categories: Record<string, string> = {};
+  const values: Record<string, number> = {};
+  let empty = 0;
+  for (const row of rows) {
+    const name = (row[draft.nameCol] || row[draft.labelCol] || "").trim();
+    const wkt = row[draft.geometryCol] ?? "";
+    if (!name || !wkt) {
+      empty += 1;
+      continue;
+    }
+    const polygons = parseWktPolygons(wkt);
+    if (polygons.length === 0) {
+      empty += 1;
+      continue;
+    }
+    let hits = 0;
+    for (const county of placed) {
+      if (categories[county.fips]) continue;
+      for (const polygon of polygons) {
+        if (!polygonContains(polygon, county.lon, county.lat)) continue;
+        categories[county.fips] = name;
+        values[county.fips] = 1;
+        hits += 1;
+        break;
+      }
+    }
+    if (hits === 0) empty += 1;
+  }
+  if (Object.keys(categories).length === 0) {
+    return {
+      layers: [],
+      learned: {},
+      error: "None of those boundaries crossed a continental county.",
+    };
+  }
+  const issues: string[] = [];
+  if (empty > 0) issues.push(`${empty} rows had no boundary that landed on the map.`);
+  const layer: CountyLayer = {
+    id: crypto.randomUUID(),
+    kind: "counties",
+    name: draft.name,
+    visible: true,
+    fileName: draft.fileName,
+    createdAt: Date.now(),
+    ramp: draft.ramp,
+    issues,
+    values,
+    categories,
+    colorBy: "category",
+    outline: true,
+    matchedRows: Object.keys(categories).length,
+    unmatchedRows: empty,
+    rowCount: rows.length,
+    agg: "count",
+    valueLabel: "Counties",
+    mode: draft.classMode,
+    classes: draft.classes,
+  };
+  return { layers: [layer], learned: {}, error: null };
+}
+
+function pinTitle(row: Record<string, string>): string | null {
+  let store = "";
+  let city = "";
+  let banner = "";
+  for (const [key, value] of Object.entries(row)) {
+    const header = headerKey(key);
+    if (!value) continue;
+    if (header === "store" || header === "store number") store = value.replace(/\.0$/, "");
+    else if (header === "city") city = value;
+    else if (header === "banner") banner = value;
+  }
+  if (!store) return null;
+  return [banner, store, city].filter(Boolean).join(" · ");
+}
+
 function finish(acc: Acc, agg: Agg): number {
   if (agg === "count") return acc.n;
   if (agg === "avg") return acc.valued ? acc.sum / acc.valued : 0;
@@ -450,6 +551,7 @@ export function buildLayers(
   const layers: AtlasLayer[] = [];
   const stamp = Date.now();
   const learned: Record<string, string> = {};
+  if (draft.geometryCol) return coverCounties(draft, rows);
   if (draft.idCol && (draft.zipCol || draft.fipsCol || draft.countyCol)) {
     for (const row of rows) {
       const hit = locateRow(draft, row);
@@ -667,7 +769,7 @@ export function buildLayers(
           lon,
           x: point[0],
           y: point[1],
-          label: rowLabel(draft, row),
+          label: pinTitle(row) ?? rowLabel(draft, row),
           value,
         });
       }

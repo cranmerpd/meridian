@@ -6,7 +6,9 @@ import {
   boughtRecently,
   buildLayers,
   guessColumns,
+  guessGeometryColumn,
   guessIdColumn,
+  guessNameColumn,
   guessOrderColumn,
   guessSalesColumn,
   type JoinDraft,
@@ -101,9 +103,15 @@ function ImportForm({
   }
 
   const county = preview?.layers.find((layer) => layer.kind === "counties");
+  const pins = preview?.layers.find((layer) => layer.kind === "pins");
   const counties = county && county.kind === "counties" ? Object.keys(county.values).length : 0;
-  const noun = columnsLookLike(rows, "user") ? "users" : columnsLookLike(rows, "customer") ? "accounts" : "rows";
-  const unplaced = Boolean(preview && !county && preview.error);
+  const outlined = Boolean(county && county.kind === "counties" && county.outline);
+  const noun = columnsLookLike(rows, "user")
+    ? "users"
+    : columnsLookLike(rows, "customer") || columnsLookLike(rows, "shipto")
+      ? "accounts"
+      : "rows";
+  const unplaced = Boolean(preview && preview.layers.length === 0);
 
   return (
     <div>
@@ -111,7 +119,7 @@ function ImportForm({
         <div>
           <Dialog.Title className="font-display text-2xl text-ink">Read this sheet</Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-pretty text-muted">
-            Accounts with no purchase in the year before the report stay off the map. The file stays in this browser.
+            Addresses and ZIP codes place the rows. A store list becomes pins. A boundary file outlines each market. The file stays in this browser.
           </Dialog.Description>
         </div>
         <Dialog.Close className="flex size-11 items-center justify-center rounded-lg text-muted" aria-label="Close">
@@ -136,7 +144,17 @@ function ImportForm({
           }}
         >
           <p className="font-display text-3xl tabular-nums text-ink">
-            {draft.orderCol ? (
+            {outlined ? (
+              <>
+                {counties.toLocaleString()}
+                <span className="ml-2 font-sans text-base text-muted">counties inside {rows.length.toLocaleString()} markets</span>
+              </>
+            ) : pins && pins.kind === "pins" ? (
+              <>
+                {pins.pins.length.toLocaleString()}
+                <span className="ml-2 font-sans text-base text-muted">pins</span>
+              </>
+            ) : draft.orderCol && draft.activeOnly ? (
               <>
                 {recent.toLocaleString()}
                 <span className="ml-2 font-sans text-base text-muted">
@@ -145,14 +163,21 @@ function ImportForm({
               </>
             ) : (
               <>
-                {rows.length.toLocaleString()}
+                {(county && county.kind === "counties" ? county.matchedRows : rows.length).toLocaleString()}
                 <span className="ml-2 font-sans text-base text-muted">{noun}</span>
               </>
             )}
           </p>
-          {county && county.kind === "counties" ? (
+          {outlined ? (
+            <p className="text-sm text-ink">Each market gets its own outline color. Counties outside a market stay plain.</p>
+          ) : pins && pins.kind === "pins" ? (
             <p className="text-sm text-ink">
-              {county.matchedRows.toLocaleString()} of those land in {counties.toLocaleString()} counties.
+              Placed from the ZIP code.
+              {pins.offMap > 0 ? ` ${pins.offMap.toLocaleString()} sit outside the lower 48.` : ""}
+            </p>
+          ) : county && county.kind === "counties" ? (
+            <p className="text-sm text-ink">
+              They land in {counties.toLocaleString()} counties.
               {draft.valueCol ? ` Colored by ${draft.valueCol}.` : " Darker counties have more of them."}
             </p>
           ) : (
@@ -169,11 +194,11 @@ function ImportForm({
             </button>
           ) : (
             <button type="submit" className="h-12 rounded-lg bg-accent text-sm font-medium text-accent-ink">
-              {draft.orderCol && draft.activeOnly ? "Show who bought" : "Show on the map"}
+              {outlined ? "Outline the markets" : draft.mode === "pins" ? "Drop the pins" : draft.activeOnly ? "Show who bought" : "Show on the map"}
             </button>
           )}
 
-          {draft.orderCol ? (
+          {draft.orderCol && !draft.outline && draft.mode !== "pins" ? (
             <button
               type="button"
               className="self-start text-sm text-muted"
@@ -192,7 +217,7 @@ function ImportForm({
             </button>
           ) : null}
 
-          {salesCol && !unplaced ? (
+          {salesCol && !unplaced && !draft.outline && draft.mode !== "pins" ? (
             <div className="flex gap-2">
               <button
                 type="button"
@@ -226,6 +251,11 @@ function densestSheet(sheets: TableSheet[]): number {
   let bestRows = -1;
   sheets.forEach((sheet, index) => {
     const columns = sheetColumns(sheet.rows);
+    if (guessGeometryColumn(columns, sheet.rows)) {
+      best = index;
+      bestRows = Number.POSITIVE_INFINITY;
+      return;
+    }
     const guess = guessColumns(columns, sheet.rows);
     const id = guessIdColumn(columns);
     if (!guess.zipCol && !guess.countyCol && !guess.fipsCol && !id) return;
@@ -242,14 +272,15 @@ function makeDraft(sheets: TableSheet[], file: File, sheetIndex: number): Draft 
   const rows = sheet?.rows ?? [];
   const columns = sheetColumns(rows);
   const guess = guessColumns(columns, rows);
-  const orderCol = guessOrderColumn(columns);
-  const users = columns.some((column) => /\buser\b/i.test(column));
+  const geometryCol = guessGeometryColumn(columns, rows);
+  const storeCol = columns.some((column) => /^(store|store number|store #)$/i.test(column.trim()));
+  const mode: DrawMode = !geometryCol && storeCol && guess.zipCol ? "pins" : "counties";
   return {
     sheets,
     sheetIndex,
-    name: orderCol ? (users ? "Users who bought" : "Accounts that bought") : file.name.replace(/\.[^.]+$/, "") || "Layer",
+    name: fileTitle(file.name),
     fileName: file.name,
-    mode: "counties" satisfies DrawMode,
+    mode,
     fipsCol: guess.fipsCol,
     countyCol: guess.countyCol,
     stateCol: guess.stateCol,
@@ -263,11 +294,26 @@ function makeDraft(sheets: TableSheet[], file: File, sheetIndex: number): Draft 
     labelCol: guess.labelCol,
     pinValueCol: "",
     idCol: guessIdColumn(columns),
-    orderCol,
-    activeOnly: Boolean(orderCol),
+    orderCol: guessOrderColumn(columns),
+    activeOnly: false,
+    geometryCol,
+    nameCol: guessNameColumn(columns),
+    outline: Boolean(geometryCol),
     ramp: "tide",
     pinRamp: "ink",
     classMode: "quantile",
     classes: 7,
   };
+}
+
+function fileTitle(name: string): string {
+  const stripped = name
+    .replace(/\.[^.]+$/, "")
+    .replace(/\.csv$/i, "")
+    .replace(/^local market strategies\s*[-–:]+\s*/i, "")
+    .replace(/^\d+[_\s-]*/, "")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped || "Layer";
 }
