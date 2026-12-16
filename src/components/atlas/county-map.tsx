@@ -15,7 +15,6 @@ import {
   unproject,
 } from "@/lib/atlas/geo";
 import { countyAt, countyBorders, countyShapes, ensureCountyShapes, territoryOutline, type CountyBorders, type CountyShape } from "@/lib/atlas/shapes";
-import { bundledTerritoryPath } from "@/lib/atlas/territory-path";
 import { countyLabel } from "@/lib/atlas/join";
 import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
@@ -202,14 +201,12 @@ export function CountyMap() {
   }, [paint, shown, gap]);
 
   const outlines = useMemo(() => {
+    if (!shapeList) return [];
     return layers.flatMap((layer) => {
       if (layer.kind !== "counties" || !layer.outline || !layer.visible) return [];
-      const d =
-        layer.outlinePath ||
-        bundledTerritoryPath(layer.id) ||
-        (shapeList
-          ? territoryOutline((fips) => Boolean(layer.categories?.[fips]) || layer.values[fips] != null)
-          : "");
+      const d = territoryOutline(
+        (fips) => Boolean(layer.categories?.[fips]) || layer.values[fips] != null,
+      );
       if (!d) return [];
       return [{ id: layer.id, d, color: layerColor(layer.name, layer.outlineColor), opacity: layer.opacity ?? 1 }];
     });
