@@ -12,3 +12,4 @@ artifacts
 .env.*
 .DS_Store
 public/customers.json
+dist-pages

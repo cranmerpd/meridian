@@ -1,8 +1,10 @@
 # Meridian
 
-The map runs in the browser. You do not install it.
+The map is the website: [https://cranmerpd.github.io/meridian/](https://cranmerpd.github.io/meridian/)
 
-Open the live preview, upload a `.csv` or `.xlsx`, and the sheet stays on that computer. Nothing is sent to a server. This repository is the source code. The install steps at the bottom are only for someone changing the code.
+It runs in the browser. You do not install it. Upload a `.csv` or `.xlsx` and the sheet stays on that computer. Nothing is sent to a server.
+
+This repository is the source code. The install steps at the bottom are only for someone changing the code.
 
 A county is one dot, with a little space around it, so a sheet of numbers still reads as the country. The local-market ZIP book and the 2026 retail tracker open with the map. Markets color the dots. Stores are pins on ZIP centers. Alaska, Hawaii, Puerto Rico, and the Virgin Islands are outside this map.
 
@@ -31,4 +33,4 @@ npm install
 npm run dev
 ```
 
-The dev server listens on port 8080.
+The dev server listens on port 8080. `npm run build:pages` writes the static site used by GitHub Pages.

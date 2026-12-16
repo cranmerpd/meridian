@@ -30,7 +30,7 @@ export function AtlasApp() {
       /* private mode */
     }
     let cancelled = false;
-    void fetch("/customers.json")
+    void fetch(`${import.meta.env.BASE_URL}customers.json`)
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         if (cancelled || !Array.isArray(data) || data.length === 0) return;
