@@ -20,7 +20,7 @@ import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
 import { shownPaint, useAtlas } from "@/lib/atlas/store";
 import type { AtlasLayer, CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
-import { lookupZip } from "@/lib/atlas/zips";
+import { ensureZips, lookupZip } from "@/lib/atlas/zips";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { CITIES } from "@/lib/atlas/cities";
 import { cn } from "@/lib/cn";
@@ -163,6 +163,8 @@ export function CountyMap() {
   const setShowStates = useAtlas((state) => state.setShowStates);
   const notice = useAtlas((state) => state.notice);
   const clearNotice = useAtlas((state) => state.clearNotice);
+  const setNotice = useAtlas((state) => state.setNotice);
+  const [zipsReady, setZipsReady] = useState(false);
   const [shapeList, setShapeList] = useState<CountyShape[] | null>(null);
   const [borders, setBorders] = useState<CountyBorders | null>(null);
 
@@ -213,8 +215,9 @@ export function CountyMap() {
   const pinLayers = layers.filter((layer): layer is PinLayer => layer.kind === "pins" && layer.visible);
 
   const placeDots = useMemo(() => {
-    if (!selectedFips || !paint || paint.outline || !hasRoster(paint.id)) return [];
+    if (!selectedFips || !paint || paint.outline || !hasRoster(paint.id) || !zipsReady) return [];
     const lines = rosterFor(paint.id, selectedFips) ?? [];
+    const home = byFips.get(selectedFips);
     const numbers = lines.flatMap((line) => (line.value == null ? [] : [line.value]));
     const scale = buildScale(numbers, paint.mode, paint.classes);
     const dots: {
@@ -227,17 +230,21 @@ export function CountyMap() {
       color: string;
     }[] = [];
     lines.forEach((line, index) => {
-      if (!line.zip) return;
-      const hit = lookupZip(line.zip);
-      if (!hit) return;
       let hash = index + 1;
       for (let i = 0; i < line.name.length; i++) hash = (hash * 33 + line.name.charCodeAt(i)) >>> 0;
       const angle = ((hash % 360) * Math.PI) / 180;
-      const ring = lines.length > 1 ? 0.012 + (hash % 6) * 0.004 : 0;
-      const point = projectPoint(hit.lon + Math.cos(angle) * ring, hit.lat + Math.sin(angle) * ring * 0.72);
+      const hit = line.zip ? lookupZip(line.zip) : null;
+      const point = hit
+        ? projectPoint(
+            hit.lon + Math.cos(angle) * (lines.length > 1 ? 0.012 + (hash % 6) * 0.004 : 0),
+            hit.lat + Math.sin(angle) * (lines.length > 1 ? 0.009 + (hash % 6) * 0.003 : 0),
+          )
+        : home
+          ? [home.x + Math.cos(angle) * 3.2, home.y + Math.sin(angle) * 3.2]
+          : null;
       if (!point) return;
       dots.push({
-        id: `${line.zip}-${index}`,
+        id: `${line.zip || "county"}-${index}`,
         x: point[0],
         y: point[1],
         name: line.name || "Account",
@@ -250,7 +257,7 @@ export function CountyMap() {
       });
     });
     return dots;
-  }, [selectedFips, paint]);
+  }, [selectedFips, paint, zipsReady]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -319,8 +326,18 @@ export function CountyMap() {
   }, []);
 
   useEffect(() => {
+    let live = true;
+    void ensureZips().then(() => {
+      if (live) setZipsReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(clearNotice, 3400);
+    const timer = window.setTimeout(clearNotice, 6000);
     return () => window.clearTimeout(timer);
   }, [notice, clearNotice]);
 
@@ -479,6 +496,9 @@ export function CountyMap() {
             return;
           }
           select(county.fips);
+          if (paint && !paint.outline && !hasRoster(paint.id)) {
+            setNotice("Re-upload this sheet to plot each account. The county totals are saved, the rows were not.");
+          }
           const bounds = shapeList?.find((shape) => shape.fips === county.fips)?.bounds;
           if (!bounds) return;
           const [x0, y0, x1, y1] = bounds;
@@ -524,10 +544,10 @@ export function CountyMap() {
                   key={dot.id}
                   cx={dot.x}
                   cy={dot.y}
-                  r={5.5 / view.k}
-                  fill={dot.color}
-                  stroke="#fff"
-                  strokeWidth={1.2 / view.k}
+                  r={7 / view.k}
+                  fill="var(--color-paper)"
+                  stroke={dot.color}
+                  strokeWidth={2.6 / view.k}
                 />
               ))}
             </g>

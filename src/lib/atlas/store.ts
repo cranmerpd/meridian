@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { Gap } from "@/lib/atlas/gap";
 import { partnerLayers } from "@/lib/atlas/partner";
-import { forgetRoster, keepStaged } from "@/lib/atlas/roster";
+import { forgetRoster, keepStaged, restoreRosters } from "@/lib/atlas/roster";
 import { sampleCountyLayer, samplePinLayer } from "@/lib/atlas/sample";
 import type { Agg, AtlasLayer, ClassMode, CountyLayer, PinIcon, RampId } from "@/lib/atlas/types";
 
@@ -53,6 +53,7 @@ type AtlasState = Persisted & {
   loadSample: () => void;
   loadView: (next: Persisted) => void;
   notice: string | null;
+  setNotice: (notice: string | null) => void;
   clearNotice: () => void;
 };
 
@@ -163,6 +164,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   hydrate: () => {
     if (get().hydrated) return;
     const saved = load();
+    restoreRosters();
     if (!saved) {
       set({ hydrated: true, notice: null });
       return;
@@ -242,6 +244,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       };
     }),
   clearNotice: () => set({ notice: null }),
+  setNotice: (notice) => set({ notice }),
   setPaint: (id) => set({ paintId: id, focusId: id }),
   setFocus: (id) => set({ focusId: id }),
   patchCounty: (id, patch) =>
