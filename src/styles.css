@@ -10,6 +10,8 @@
   --color-ink: #1c1915;
   --color-muted: #6e675e;
   --color-line: #d5cdc2;
+  --color-county-line: #b7ad9f;
+  --color-state-line: #7d756b;
   --color-guide: #c2b8aa;
   --color-quiet: #b7ab9c;
   --color-ring: #5c5146;
@@ -26,6 +28,8 @@ html[data-theme="dark"] {
   --color-ink: #f4efe6;
   --color-muted: #b7aea2;
   --color-line: #3c362e;
+  --color-county-line: #6a6158;
+  --color-state-line: #b7aea2;
   --color-guide: #5a5146;
   --color-quiet: #6a6156;
   --color-ring: #e4d5c3;

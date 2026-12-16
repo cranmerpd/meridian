@@ -80,8 +80,16 @@ const CountyShapes = memo(function CountyShapes({
       <path
         d={borders.lines}
         fill="none"
-        stroke="var(--color-line)"
-        strokeWidth={0.8}
+        stroke="var(--color-county-line)"
+        strokeWidth={0.85}
+        vectorEffect="non-scaling-stroke"
+        strokeLinejoin="round"
+      />
+      <path
+        d={borders.coast}
+        fill="none"
+        stroke="var(--color-state-line)"
+        strokeWidth={1.15}
         vectorEffect="non-scaling-stroke"
         strokeLinejoin="round"
       />
@@ -89,7 +97,7 @@ const CountyShapes = memo(function CountyShapes({
         <path
           d={borders.states}
           fill="none"
-          stroke="var(--color-muted)"
+          stroke="var(--color-state-line)"
           strokeWidth={1.15}
           vectorEffect="non-scaling-stroke"
           strokeLinejoin="round"

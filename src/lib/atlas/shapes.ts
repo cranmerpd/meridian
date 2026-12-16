@@ -3,7 +3,7 @@ import { feature, mesh } from "topojson-client";
 import { byFips, projection } from "@/lib/atlas/geo";
 
 export type CountyShape = { fips: string; d: string };
-export type CountyBorders = { lines: string; states: string };
+export type CountyBorders = { lines: string; coast: string; states: string };
 
 type Geom = { id?: string | number };
 type CountyFeature = {
@@ -72,12 +72,14 @@ async function load(): Promise<void> {
     nextShapes.push({ fips, d });
     nextFeatures.push({ ...item, bbox: [west, south, east, north] });
   }
-  const lines = mesh(mod.default, subset);
+  const countyLines = mesh(mod.default, subset, (a, b) => a !== b && stateOf(a) === stateOf(b));
+  const coastLines = mesh(mod.default, subset, (a, b) => a === b);
   const stateLines = mesh(mod.default, subset, (a, b) => a !== b && stateOf(a) !== stateOf(b));
   shapes = nextShapes;
   features = nextFeatures;
   borders = {
-    lines: path(lines as never) ?? "",
+    lines: path(countyLines as never) ?? "",
+    coast: path(coastLines as never) ?? "",
     states: path(stateLines as never) ?? "",
   };
 }
