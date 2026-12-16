@@ -476,7 +476,8 @@ export function CountyMap() {
             d={interstates.d}
             fill="none"
             stroke="var(--color-road)"
-            strokeWidth={0.65}
+            strokeWidth={1.05}
+            strokeDasharray={`${1.5 / view.k} ${2.1 / view.k}`}
             vectorEffect="non-scaling-stroke"
             strokeLinejoin="round"
             strokeLinecap="round"
