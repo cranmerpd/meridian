@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { buildScale, categoryPalette, colorFor, formatNum, layerColor, mixStops, RAMPS } from "@/lib/atlas/color";
+import { buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
 import {
   BASE_RADIUS,
   MAP_H,
@@ -419,6 +419,19 @@ export function CountyMap() {
   );
 }
 
+function legendParts(scale: { min: number; max: number }, ramp: CountyLayer["ramp"]): string {
+  const steps = 12;
+  const parts: string[] = [];
+  for (let index = 0; index < steps; index += 1) {
+    const value = scale.min + ((scale.max - scale.min) * index) / Math.max(1, steps - 1);
+    const color = colorFor(value, { ...scale, breaks: [] }, ramp, "continuous", 5);
+    const start = (index / steps) * 100;
+    const end = ((index + 1) / steps) * 100;
+    parts.push(`${color} ${start}%`, `${color} ${end}%`);
+  }
+  return parts.join(", ");
+}
+
 function MapButton({
   label,
   onClick,
@@ -487,24 +500,13 @@ function LayerReadout({ layer, coloring }: { layer: AtlasLayer | undefined; colo
   }
   const values = Object.values(layer.values);
   const scale = buildScale(values, layer.mode, layer.classes);
-  const stops = RAMPS[layer.ramp].stops;
   return (
     <div className="pointer-events-none max-w-56 rounded-card border border-line bg-surface px-3 py-2 shadow-float">
       <p className="truncate text-xs text-muted">{layer.name}</p>
       {layer.id !== coloring ? <p className="text-xs text-muted">Not coloring the map</p> : null}
       <div
         className="mt-1.5 h-2.5 rounded-full"
-        style={{
-          background:
-            layer.mode === "continuous"
-              ? `linear-gradient(90deg, ${stops.join(", ")})`
-              : `linear-gradient(90deg, ${Array.from({ length: layer.classes }, (_, index) => {
-                  const color = mixStops(stops, index / Math.max(1, layer.classes - 1));
-                  const start = (index / layer.classes) * 100;
-                  const end = ((index + 1) / layer.classes) * 100;
-                  return `${color} ${start}%, ${color} ${end}%`;
-                }).join(", ")})`,
-        }}
+        style={{ background: `linear-gradient(90deg, ${legendParts(scale, layer.ramp)})` }}
       />
       <div className="mt-1 flex justify-between text-xs tabular-nums text-ink">
         <span>{formatNum(scale.min)}</span>

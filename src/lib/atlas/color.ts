@@ -119,22 +119,15 @@ export function colorFor(
   value: number | undefined,
   scale: Scale,
   ramp: RampId,
-  mode: ClassMode,
-  classes: number,
+  _mode: ClassMode,
+  _classes: number,
 ): string {
   if (value == null || Number.isNaN(value)) return QUIET;
   const stops = RAMPS[ramp].stops;
-  if (scale.max === scale.min) return stops[Math.floor(stops.length / 2)]!;
-  if (mode === "continuous") {
-    return mixStops(stops, (value - scale.min) / (scale.max - scale.min));
-  }
-  let bin = 0;
-  for (const edge of scale.breaks) {
-    if (value > edge) bin += 1;
-    else break;
-  }
-  const last = Math.max(1, classes - 1);
-  return mixStops(stops, bin / last);
+  if (scale.max === scale.min) return stops[Math.min(2, stops.length - 1)]!;
+  const raw = (value - scale.min) / (scale.max - scale.min);
+  const eased = 0.28 + 0.72 * Math.sqrt(Math.min(1, Math.max(0, raw)));
+  return mixStops(stops, eased);
 }
 
 export function formatNum(value: number): string {

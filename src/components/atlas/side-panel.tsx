@@ -391,7 +391,8 @@ function Histogram({
   const scale = buildScale(values, "continuous", classes);
   const counts = Array.from({ length: bins }, () => 0);
   for (const value of values) {
-    const t = scale.max === scale.min ? 0 : (value - scale.min) / (scale.max - scale.min);
+    const t =
+      scale.max === scale.min ? 0 : Math.sqrt(Math.min(1, Math.max(0, (value - scale.min) / (scale.max - scale.min))));
     const index = Math.min(bins - 1, Math.max(0, Math.floor(t * bins)));
     counts[index] = (counts[index] ?? 0) + 1;
   }
