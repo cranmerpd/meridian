@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
-import { buildScale, formatNum, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
+import { buildScale, formatNum, layerColor, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
 import { byFips, frameOn, placed } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
 import { COUNTY_TEMPLATE, downloadText, PIN_TEMPLATE } from "@/lib/atlas/parse";
@@ -24,6 +24,8 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const toggleLayer = useAtlas((state) => state.toggleLayer);
   const removeLayer = useAtlas((state) => state.removeLayer);
   const setPaint = useAtlas((state) => state.setPaint);
+  const setFocus = useAtlas((state) => state.setFocus);
+  const focusId = useAtlas((state) => state.focusId);
   const patchCounty = useAtlas((state) => state.patchCounty);
   const patchPin = useAtlas((state) => state.patchPin);
   const setRank = useAtlas((state) => state.setRank);
@@ -34,10 +36,12 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   const setShowLabels = useAtlas((state) => state.setShowLabels);
 
   const paint = shownPaint(layers, paintId);
+  const focus = layers.find((layer) => layer.id === focusId);
+  const readingLayer = focus?.kind === "counties" ? focus : paint;
 
   const reading = useMemo(() => {
-    if (!paint) return null;
-    const entries = Object.entries(paint.values)
+    if (!readingLayer || readingLayer.kind !== "counties") return null;
+    const entries = Object.entries(readingLayer.values)
       .map(([fips, value]) => ({ fips, value, county: byFips.get(fips) }))
       .filter((entry): entry is { fips: string; value: number; county: NonNullable<typeof entry.county> } =>
         Boolean(entry.county),
@@ -53,7 +57,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
       peak: numbers[numbers.length - 1] ?? 0,
       covered: entries.length,
     };
-  }, [paint, rank]);
+  }, [readingLayer, rank]);
 
   function focusCounty(fips: string) {
     const county = byFips.get(fips);
@@ -64,19 +68,19 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
   }
 
   function exportLayer() {
-    if (!paint) return;
-    const lines = paint.categories ? ["fips,county,state,value,category"] : ["fips,county,state,value"];
+    if (!readingLayer || readingLayer.kind !== "counties") return;
+    const lines = readingLayer.categories ? ["fips,county,state,value,category"] : ["fips,county,state,value"];
     for (const county of placed) {
-      const value = paint.values[county.fips];
+      const value = readingLayer.values[county.fips];
       if (value == null) continue;
-      const category = paint.categories?.[county.fips]?.replaceAll('"', '""') ?? "";
+      const category = readingLayer.categories?.[county.fips]?.replaceAll('"', '""') ?? "";
       lines.push(
         `${county.fips},"${county.name.replaceAll('"', '""')}",${county.state},${value}${
-          paint.categories ? `,"${category}"` : ""
+          readingLayer.categories ? `,"${category}"` : ""
         }`,
       );
     }
-    const slug = paint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const slug = readingLayer.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     downloadText(`${slug || "meridian"}-counties.csv`, lines.join("\n"));
   }
 
@@ -102,7 +106,13 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
             {layers.map((layer) => {
               const coloring = layer.kind === "counties" && layer.id === paint?.id;
               return (
-                <li key={layer.id} className="rounded-card border border-line bg-paper px-2 py-2">
+                <li
+                  key={layer.id}
+                  className={cn(
+                    "rounded-card border bg-paper px-2 py-2",
+                    layer.id === focusId ? "border-ink" : "border-line",
+                  )}
+                >
                   <div className="flex items-start gap-1">
                     <button
                       type="button"
@@ -113,7 +123,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                     >
                       {layer.visible ? <Eye className="size-4" /> : <EyeOff className="size-4 text-muted" />}
                     </button>
-                    <div className="min-w-0 flex-1 pt-2">
+                    <button type="button" onClick={() => setFocus(layer.id)} className="min-w-0 flex-1 pt-2 text-left">
                       <p className={cn("truncate text-sm font-medium", layer.visible ? "text-ink" : "text-muted")}>
                         {layer.name}
                       </p>
@@ -125,7 +135,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                           ? ` · ${layer.unmatchedRows.toLocaleString()} skipped`
                           : ""}
                       </p>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       aria-label={`Remove ${layer.name}`}
@@ -136,19 +146,59 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                     </button>
                   </div>
                   {layer.kind === "counties" && layer.outline ? (
-                    <p className="mb-1 ml-12 text-xs text-muted">Outline on each county in the market</p>
+                    <div className="mb-1 ml-12 flex flex-wrap gap-1">
+                      {PIN_COLORS.map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          aria-label={`Outline color ${color}`}
+                          aria-pressed={layerColor(layer.name, layer.outlineColor) === color}
+                          onClick={() => {
+                            setFocus(layer.id);
+                            patchCounty(layer.id, { outlineColor: color });
+                          }}
+                          className={cn(
+                            "size-5 rounded-full border-2 bg-transparent",
+                            layerColor(layer.name, layer.outlineColor) === color &&
+                              "ring-2 ring-ink ring-offset-2 ring-offset-paper",
+                          )}
+                          style={{ borderColor: color }}
+                        />
+                      ))}
+                    </div>
                   ) : layer.kind === "counties" ? (
-                    <button
-                      type="button"
-                      onClick={() => setPaint(layer.id)}
-                      className={cn(
-                        "mb-1 ml-12 rounded-full px-2.5 py-1 text-xs",
-                        coloring ? "bg-accent text-accent-ink" : "text-muted",
-                      )}
-                      aria-pressed={coloring}
-                    >
-                      {coloring ? "Coloring the map" : "Use for color"}
-                    </button>
+                    <div className="mb-1 ml-12">
+                      <button
+                        type="button"
+                        onClick={() => setPaint(layer.id)}
+                        className={cn(
+                          "rounded-full px-2.5 py-1 text-xs",
+                          coloring ? "bg-accent text-accent-ink" : "text-muted",
+                        )}
+                        aria-pressed={coloring}
+                      >
+                        {coloring ? "Coloring the map" : "Use for color"}
+                      </button>
+                      <div className="mt-1.5 flex gap-1">
+                        {RAMP_IDS.map((ramp) => (
+                          <button
+                            key={ramp}
+                            type="button"
+                            aria-label={RAMPS[ramp].name}
+                            aria-pressed={layer.ramp === ramp}
+                            onClick={() => {
+                              setFocus(layer.id);
+                              patchCounty(layer.id, { ramp });
+                            }}
+                            className={cn(
+                              "h-6 flex-1 rounded-full",
+                              layer.ramp === ramp && "ring-2 ring-ink ring-offset-1 ring-offset-paper",
+                            )}
+                            style={{ background: `linear-gradient(90deg, ${RAMPS[ramp].stops.join(", ")})` }}
+                          />
+                        ))}
+                      </div>
+                    </div>
                   ) : (
                     <div className="mb-1 ml-12 flex flex-col gap-1.5">
                       <div className="flex gap-1">
@@ -162,7 +212,10 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                             aria-label={item.label}
                             title={item.label}
                             aria-pressed={current === item.id}
-                            onClick={() => patchPin(layer.id, { icon: item.id satisfies PinIcon })}
+                            onClick={() => {
+                              setFocus(layer.id);
+                              patchPin(layer.id, { icon: item.id satisfies PinIcon });
+                            }}
                             className={cn(
                               "flex size-7 items-center justify-center rounded-md",
                               current === item.id ? "bg-ink" : "bg-surface",
@@ -182,7 +235,10 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                             type="button"
                             aria-label={`Pin color ${color}`}
                             aria-pressed={colorForName(layer.name, layer.pinColor) === color}
-                            onClick={() => patchPin(layer.id, { pinColor: color })}
+                            onClick={() => {
+                              setFocus(layer.id);
+                              patchPin(layer.id, { pinColor: color });
+                            }}
                             className={cn(
                               "size-5 rounded-full",
                               colorForName(layer.name, layer.pinColor) === color &&
@@ -203,69 +259,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
           </ul>
         )}
 
-        {paint ? (
-          <section className="mt-5 px-1">
-            <h3 className="text-xs tracking-wide text-muted uppercase">Color</h3>
-            {paint.categories ? (
-              <div className="mt-2 grid grid-cols-2 gap-1">
-                <ClassButton
-                  active={paint.colorBy === "category"}
-                  onClick={() => patchCounty(paint.id, { colorBy: "category" })}
-                  label="By name"
-                />
-                <ClassButton
-                  active={paint.colorBy !== "category"}
-                  onClick={() => patchCounty(paint.id, { colorBy: "value" })}
-                  label="By count"
-                />
-              </div>
-            ) : null}
-            {paint.colorBy === "category" ? null : (
-              <>
-            <div className="mt-2 flex gap-2">
-              {RAMP_IDS.map((ramp) => (
-                <button
-                  key={ramp}
-                  type="button"
-                  aria-label={RAMPS[ramp].name}
-                  aria-pressed={paint.ramp === ramp}
-                  onClick={() => patchCounty(paint.id, { ramp })}
-                  className={cn(
-                    "h-8 flex-1 rounded-full",
-                    paint.ramp === ramp && "ring-2 ring-ink ring-offset-2 ring-offset-surface",
-                  )}
-                  style={{ background: `linear-gradient(90deg, ${RAMPS[ramp].stops.join(", ")})` }}
-                />
-              ))}
-            </div>
-            <div className="mt-3 grid grid-cols-4 gap-1">
-              <ClassButton
-                active={paint.mode === "continuous"}
-                onClick={() => patchCounty(paint.id, { mode: "continuous" })}
-                label="Gradient"
-              />
-              <ClassButton
-                active={paint.mode === "quantile" && paint.classes === 5}
-                onClick={() => patchCounty(paint.id, { mode: "quantile", classes: 5 })}
-                label="5 bins"
-              />
-              <ClassButton
-                active={paint.mode === "quantile" && paint.classes === 7}
-                onClick={() => patchCounty(paint.id, { mode: "quantile", classes: 7 })}
-                label="7 bins"
-              />
-              <ClassButton
-                active={paint.mode === "equal"}
-                onClick={() => patchCounty(paint.id, { mode: "equal", classes: 5 })}
-                label="Even"
-              />
-            </div>
-              </>
-            )}
-          </section>
-        ) : null}
-
-        {reading && paint ? (
+        {reading && readingLayer && readingLayer.kind === "counties" && !readingLayer.outline ? (
           <section className="mt-5 px-1">
             <div className="flex items-baseline justify-between">
               <h3 className="text-xs tracking-wide text-muted uppercase">Reading</h3>
@@ -278,7 +272,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
               <Stat label="Median" value={formatNum(reading.median)} />
               <Stat label="Counties" value={reading.covered.toLocaleString()} />
             </dl>
-            <Histogram values={Object.values(paint.values)} rampStops={RAMPS[paint.ramp].stops} mode={paint.mode} classes={paint.classes} />
+            <Histogram values={Object.values(readingLayer.values)} rampStops={RAMPS[readingLayer.ramp].stops} mode={readingLayer.mode} classes={readingLayer.classes} />
             <div className="mt-3 flex gap-1">
               <ClassButton active={rank === "high"} onClick={() => setRank("high")} label="Highest" />
               <ClassButton active={rank === "low"} onClick={() => setRank("low")} label="Quietest" />
@@ -300,8 +294,8 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                       <span className="w-4 text-xs tabular-nums text-muted">{index + 1}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-ink">{countyLabel(entry.county)}</span>
-                        {paint.categories?.[entry.fips] ? (
-                          <span className="block truncate text-xs text-muted">{paint.categories[entry.fips]}</span>
+                        {readingLayer.categories?.[entry.fips] ? (
+                          <span className="block truncate text-xs text-muted">{readingLayer.categories[entry.fips]}</span>
                         ) : null}
                         <span className="mt-1 block h-1 overflow-hidden rounded-full bg-line">
                           <span

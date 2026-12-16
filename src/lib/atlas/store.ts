@@ -10,6 +10,7 @@ export type ViewState = { x: number; y: number; k: number };
 type Persisted = {
   layers: AtlasLayer[];
   paintId: string | null;
+  focusId: string | null;
   showStates: boolean;
   showLabels: boolean;
   dotScale: number;
@@ -34,9 +35,10 @@ type AtlasState = Persisted & {
   removeLayer: (id: string) => void;
   toggleLayer: (id: string) => void;
   setPaint: (id: string) => void;
+  setFocus: (id: string) => void;
   patchCounty: (
     id: string,
-    patch: Partial<Pick<CountyLayer, "ramp" | "mode" | "classes" | "agg" | "colorBy">>,
+    patch: Partial<Pick<CountyLayer, "ramp" | "mode" | "classes" | "agg" | "colorBy" | "outlineColor">>,
   ) => void;
   patchRamp: (id: string, ramp: RampId) => void;
   patchPin: (id: string, patch: { icon?: PinIcon; pinColor?: string }) => void;
@@ -63,6 +65,7 @@ function freshSample(): Persisted {
   return {
     layers,
     paintId: paint?.kind === "counties" ? paint.id : paintFrom(layers, null),
+    focusId: paint?.kind === "counties" ? paint.id : paintFrom(layers, null),
     showStates: true,
     showLabels: false,
     dotScale: 1,
@@ -80,6 +83,10 @@ function load(): Persisted | null {
     return {
       layers: parsed.layers,
       paintId: paintFrom(parsed.layers, parsed.paintId ?? null),
+      focusId:
+        typeof parsed.focusId === "string" && parsed.layers.some((layer) => layer.id === parsed.focusId)
+          ? parsed.focusId
+          : paintFrom(parsed.layers, parsed.paintId ?? null),
       showStates: parsed.showStates !== false,
       showLabels: Boolean(parsed.showLabels),
       dotScale: typeof parsed.dotScale === "number" ? parsed.dotScale : 1,
@@ -95,6 +102,7 @@ function persist(state: AtlasState) {
   const payload: Persisted = {
     layers: state.layers,
     paintId: state.paintId,
+    focusId: state.focusId,
     showStates: state.showStates,
     showLabels: state.showLabels,
     dotScale: state.dotScale,
@@ -135,7 +143,11 @@ export const useAtlas = create<AtlasState>((set, get) => ({
         ),
       ];
       const painted = incoming.find((layer) => layer.kind === "counties" && !layer.outline);
-      return { layers, paintId: painted?.id ?? paintFrom(layers, state.paintId) };
+      return {
+        layers,
+        paintId: painted?.id ?? paintFrom(layers, state.paintId),
+        focusId: incoming[0]?.id ?? state.focusId,
+      };
     }),
   removeLayer: (id) =>
     set((state) => {
@@ -143,6 +155,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       return {
         layers,
         paintId: state.paintId === id ? paintFrom(layers, null) : state.paintId,
+        focusId: state.focusId === id ? (layers[0]?.id ?? null) : state.focusId,
       };
     }),
   toggleLayer: (id) =>
@@ -152,7 +165,8 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       );
       return { layers, paintId: paintFrom(layers, state.paintId) };
     }),
-  setPaint: (id) => set({ paintId: id }),
+  setPaint: (id) => set({ paintId: id, focusId: id }),
+  setFocus: (id) => set({ focusId: id }),
   patchCounty: (id, patch) =>
     set((state) => ({
       layers: state.layers.map((layer) =>

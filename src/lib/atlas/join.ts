@@ -1,3 +1,4 @@
+import { layerColor } from "@/lib/atlas/color";
 import { byFips, placed, projectPoint, STATE_NAME } from "@/lib/atlas/geo";
 import { parseNumber } from "@/lib/atlas/parse";
 import { lookupZip, zip5 } from "@/lib/atlas/zips";
@@ -511,6 +512,7 @@ function coverCounties(
     categories,
     colorBy: "category",
     outline: true,
+    outlineColor: layerColor(draft.name),
     matchedRows: Object.keys(categories).length,
     unmatchedRows: empty,
     rowCount: rows.length,
@@ -722,6 +724,7 @@ export function buildLayers(
       details: Object.keys(details).length > 0 ? details : undefined,
       colorBy: draft.outline ? "category" : "value",
       outline: draft.outline,
+      outlineColor: draft.outline ? layerColor(draft.name) : undefined,
       matchedRows: matched,
       unmatchedRows: unmatched,
       rowCount: rows.length,

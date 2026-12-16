@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { buildScale, categoryPalette, colorFor, formatNum, mixStops, RAMPS } from "@/lib/atlas/color";
+import { buildScale, categoryPalette, colorFor, formatNum, layerColor, mixStops, RAMPS } from "@/lib/atlas/color";
 import {
   BASE_RADIUS,
   MAP_H,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
 import { shownPaint, useAtlas } from "@/lib/atlas/store";
-import type { CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
+import type { AtlasLayer, CountyLayer, Pin, PinLayer } from "@/lib/atlas/types";
 import { PinMark, colorForName, iconForName } from "@/components/atlas/pin-mark";
 import { cn } from "@/lib/cn";
 
@@ -39,7 +39,7 @@ const Dots = memo(function Dots({
             r={radius}
             fill={fills[index]}
             stroke={strokes[index]}
-            strokeWidth={outlined ? 2.4 : 0.7}
+            strokeWidth={outlined ? 3 : 0.7}
             vectorEffect="non-scaling-stroke"
           />
         );
@@ -52,6 +52,7 @@ export function CountyMap() {
   const svgRef = useRef<SVGSVGElement>(null);
   const layers = useAtlas((state) => state.layers);
   const paintId = useAtlas((state) => state.paintId);
+  const focusId = useAtlas((state) => state.focusId);
   const showStates = useAtlas((state) => state.showStates);
   const showLabels = useAtlas((state) => state.showLabels);
   const dotScale = useAtlas((state) => state.dotScale);
@@ -94,11 +95,11 @@ export function CountyMap() {
       (layer): layer is CountyLayer => layer.kind === "counties" && Boolean(layer.outline) && layer.visible,
     );
     if (coverage.length === 0) return placed.map(() => "var(--color-field)");
-    const palettes = coverage.map((layer) => categoryPalette(Object.values(layer.categories ?? {})));
     return placed.map((county) => {
-      for (let index = 0; index < coverage.length; index += 1) {
-        const name = coverage[index]?.categories?.[county.fips];
-        if (name) return palettes[index]?.get(name) ?? "var(--color-field)";
+      for (const layer of coverage) {
+        if (layer.categories?.[county.fips] || layer.values[county.fips] != null) {
+          return layerColor(layer.name, layer.outlineColor);
+        }
       }
       return "var(--color-field)";
     });
@@ -360,8 +361,7 @@ export function CountyMap() {
 
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-stretch gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-2">
-          <Legend layer={paint?.outline ? undefined : paint} />
-          <CoverageLegend layers={layers} />
+          <LayerReadout layer={layers.find((layer) => layer.id === focusId) ?? paint} coloring={paint?.id ?? null} />
         </div>
         <div className="pointer-events-auto flex items-center gap-2 self-end rounded-card border border-line bg-surface px-3 py-2 shadow-float">
           <label className="flex items-center gap-2 text-xs text-muted">
@@ -440,61 +440,48 @@ function MapButton({
   );
 }
 
-function CoverageLegend({ layers }: { layers: { kind: string; outline?: boolean; visible: boolean; name: string; categories?: Record<string, string> }[] }) {
-  const coverage = layers.filter(
-    (layer) => layer.kind === "counties" && layer.outline && layer.visible && layer.categories,
-  );
-  if (coverage.length === 0) return null;
-  const counts = new Map<string, number>();
-  for (const layer of coverage) {
-    for (const name of Object.values(layer.categories ?? {})) counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const palette = categoryPalette(rows.map(([name]) => name));
-  return (
-    <div className="pointer-events-none max-h-[28vh] overflow-hidden rounded-card border border-line bg-surface px-3 py-2 shadow-float sm:max-w-80">
-      <p className="truncate text-xs text-muted">Market outline</p>
-      <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
-        {rows.map(([name, count]) => (
-          <li key={name} className="flex items-center gap-2 text-xs text-ink">
-            <span className="size-2.5 shrink-0 rounded-full border-2 bg-transparent" style={{ borderColor: palette.get(name) }} />
-            <span className="min-w-0 flex-1 truncate">{name}</span>
-            <span className="tabular-nums text-muted">{count}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function Legend({ layer }: { layer: CountyLayer | undefined }) {
-  if (!layer || !layer.visible) {
+function LayerReadout({ layer, coloring }: { layer: AtlasLayer | undefined; coloring: string | null }) {
+  if (!layer) {
     return (
       <div className="pointer-events-none rounded-card border border-line bg-surface px-3 py-2 text-xs text-muted shadow-float">
-        Dots are quiet until a layer is coloring them.
+        Select a layer to read it.
       </div>
     );
   }
-  if (layer.colorBy === "category" && layer.categories) {
-    const counts = new Map<string, number>();
-    for (const name of Object.values(layer.categories)) counts.set(name, (counts.get(name) ?? 0) + 1);
-    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const palette = categoryPalette(rows.map(([name]) => name));
+  if (layer.kind === "pins") {
+    const color = colorForName(layer.name, layer.pinColor);
     return (
-      <div className="pointer-events-none max-h-[34vh] overflow-hidden rounded-card border border-line bg-surface px-3 py-2 shadow-float sm:max-w-80">
+      <div className="pointer-events-none rounded-card border border-line bg-surface px-3 py-2 shadow-float">
         <p className="truncate text-xs text-muted">{layer.name}</p>
-        <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
-          {rows.map(([name, count]) => (
-            <li key={name} className="flex items-center gap-2 text-xs text-ink">
-              <span
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ background: palette.get(name) }}
-              />
-              <span className="min-w-0 flex-1 truncate">{name}</span>
-              <span className="tabular-nums text-muted">{count}</span>
-            </li>
-          ))}
-        </ul>
+        <p className="mt-1 flex items-center gap-2 text-sm text-ink">
+          <span className="size-2.5 rounded-full" style={{ background: color }} />
+          {layer.pins.length.toLocaleString()} pins
+        </p>
+      </div>
+    );
+  }
+  if (layer.outline) {
+    const color = layerColor(layer.name, layer.outlineColor);
+    const counts = new Map<string, number>();
+    for (const name of Object.values(layer.categories ?? {})) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return (
+      <div className="pointer-events-none max-h-[28vh] overflow-hidden rounded-card border border-line bg-surface px-3 py-2 shadow-float sm:max-w-80">
+        <p className="flex items-center gap-2 truncate text-xs text-muted">
+          <span className="size-2.5 shrink-0 rounded-full border-2 bg-transparent" style={{ borderColor: color }} />
+          {layer.name}
+        </p>
+        <p className="mt-1 text-sm text-ink">{Object.keys(layer.values).length.toLocaleString()} counties outlined</p>
+        {rows.length > 0 ? (
+          <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
+            {rows.map(([name, count]) => (
+              <li key={name} className="flex items-center gap-2 text-xs text-ink">
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <span className="tabular-nums text-muted">{count}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     );
   }
@@ -504,8 +491,9 @@ function Legend({ layer }: { layer: CountyLayer | undefined }) {
   return (
     <div className="pointer-events-none max-w-56 rounded-card border border-line bg-surface px-3 py-2 shadow-float">
       <p className="truncate text-xs text-muted">{layer.name}</p>
+      {layer.id !== coloring ? <p className="text-xs text-muted">Not coloring the map</p> : null}
       <div
-        className="mt-1.5 h-2 rounded-full"
+        className="mt-1.5 h-2.5 rounded-full"
         style={{
           background:
             layer.mode === "continuous"

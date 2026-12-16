@@ -5,19 +5,19 @@ export const QUIET = "var(--color-quiet)";
 export const RAMPS: Record<RampId, { name: string; stops: string[] }> = {
   tide: {
     name: "Tide",
-    stops: ["#1f7a74", "#14615c", "#0e4844", "#0a302e", "#041614"],
+    stops: ["#8ef0e4", "#2bb8aa", "#0e7a70", "#0a4e48", "#062e2c"],
   },
   ink: {
     name: "Ink",
-    stops: ["#8a6840", "#6b4e2e", "#4a3520", "#2e2114", "#1a120c"],
+    stops: ["#f0d7a4", "#d09a48", "#8f6230", "#5c3c1c", "#2a1a0c"],
   },
   copper: {
     name: "Copper",
-    stops: ["#b85a28", "#8f4218", "#6a2e10", "#451c0a", "#241006"],
+    stops: ["#f8c09a", "#ee7a38", "#c24e16", "#7a3010", "#3c1608"],
   },
   pine: {
     name: "Pine",
-    stops: ["#3d7a32", "#2c5c24", "#1e4018", "#122810", "#081408"],
+    stops: ["#b6e29a", "#62b04c", "#2e7830", "#1a4c1c", "#0c2810"],
   },
 };
 
@@ -33,6 +33,13 @@ export const PIN_COLORS = [
   "#1c1915",
   "#b8860b",
 ];
+
+export function layerColor(name: string, chosen?: string): string {
+  if (chosen) return chosen;
+  let hash = 0;
+  for (let index = 0; index < name.length; index += 1) hash = (hash * 33 + name.charCodeAt(index)) >>> 0;
+  return PIN_COLORS[hash % PIN_COLORS.length]!;
+}
 
 export const CATEGORY_COLORS = [
   "#0e6b68",

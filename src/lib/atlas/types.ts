@@ -44,6 +44,7 @@ export type CountyLayer = LayerBase & {
   details?: Record<string, string>;
   colorBy?: "value" | "category";
   outline?: boolean;
+  outlineColor?: string;
   matchedRows: number;
   unmatchedRows: number;
   rowCount: number;
