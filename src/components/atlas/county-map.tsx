@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { buildScale, colorFor, formatNum, mixStops, RAMPS } from "@/lib/atlas/color";
+import { buildScale, categoryPalette, colorFor, formatNum, mixStops, RAMPS } from "@/lib/atlas/color";
 import {
   BASE_RADIUS,
   MAP_H,
@@ -76,6 +76,13 @@ export function CountyMap() {
 
   const fills = useMemo(() => {
     if (!paint || !paint.visible) return placed.map(() => "var(--color-quiet)");
+    if (paint.colorBy === "category" && paint.categories) {
+      const palette = categoryPalette(Object.values(paint.categories));
+      return placed.map((county) => {
+        const name = paint.categories?.[county.fips];
+        return name ? (palette.get(name) ?? "var(--color-quiet)") : "var(--color-quiet)";
+      });
+    }
     const values = Object.values(paint.values);
     const scale = buildScale(values, paint.mode, paint.classes);
     return placed.map((county) =>
@@ -117,9 +124,22 @@ export function CountyMap() {
     for (const layer of layers) {
       if (!layer.visible || layer.kind !== "counties") continue;
       const value = layer.values[county.fips];
-      lines.push(
-        value == null ? `${layer.name} · no value` : `${layer.name} · ${formatNum(value)}`,
-      );
+      const category = layer.categories?.[county.fips];
+      const detail = layer.details?.[county.fips];
+      if (layer.colorBy === "category" && category) {
+        lines.push(`${layer.name} · ${category}`);
+        if (detail) lines.push(detail);
+        else if (value != null) lines.push(`${formatNum(value)} ${layer.valueLabel.toLowerCase()}`);
+      } else if (detail && category) {
+        lines.push(
+          value == null
+            ? `${layer.name} · ${category}`
+            : `${layer.name} · ${formatNum(value)} · ${category}`,
+        );
+        lines.push(detail);
+      } else {
+        lines.push(value == null ? `${layer.name} · no value` : `${layer.name} · ${formatNum(value)}`);
+      }
     }
     return { title: countyLabel(county), lines };
   }
@@ -210,7 +230,7 @@ export function CountyMap() {
               title: bestPin.pin.label,
               lines: [
                 value ? `${bestPin.layer.name} · ${value}` : bestPin.layer.name,
-                `${bestPin.pin.lat.toFixed(3)}, ${bestPin.pin.lon.toFixed(3)}`,
+                bestPin.pin.note ?? `${bestPin.pin.lat.toFixed(3)}, ${bestPin.pin.lon.toFixed(3)}`,
               ],
             });
             return;
@@ -324,9 +344,9 @@ export function CountyMap() {
         </div>
       ) : null}
 
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-3">
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-stretch gap-2 sm:flex-row sm:items-end sm:justify-between">
         <Legend layer={paint} />
-        <div className="pointer-events-auto flex items-center gap-2 rounded-card border border-line bg-surface px-3 py-2 shadow-float">
+        <div className="pointer-events-auto flex items-center gap-2 self-end rounded-card border border-line bg-surface px-3 py-2 shadow-float">
           <label className="flex items-center gap-2 text-xs text-muted">
             Dots
             <input
@@ -395,6 +415,29 @@ function Legend({ layer }: { layer: CountyLayer | undefined }) {
     return (
       <div className="pointer-events-none rounded-card border border-line bg-surface px-3 py-2 text-xs text-muted shadow-float">
         Dots are quiet until a layer is coloring them.
+      </div>
+    );
+  }
+  if (layer.colorBy === "category" && layer.categories) {
+    const counts = new Map<string, number>();
+    for (const name of Object.values(layer.categories)) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const palette = categoryPalette(rows.map(([name]) => name));
+    return (
+      <div className="pointer-events-none max-h-[34vh] overflow-hidden rounded-card border border-line bg-surface px-3 py-2 shadow-float sm:max-w-80">
+        <p className="truncate text-xs text-muted">{layer.name}</p>
+        <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
+          {rows.map(([name, count]) => (
+            <li key={name} className="flex items-center gap-2 text-xs text-ink">
+              <span
+                className="size-2.5 shrink-0 rounded-full"
+                style={{ background: palette.get(name) }}
+              />
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              <span className="tabular-nums text-muted">{count}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }

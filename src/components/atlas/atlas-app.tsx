@@ -44,7 +44,7 @@ export function AtlasApp() {
       <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 md:gap-3 md:px-4">
         <div className="min-w-0">
           <h1 className="font-display text-xl leading-none text-balance text-ink md:text-2xl">Meridian</h1>
-          <p className="mt-1 hidden text-xs text-muted sm:block">Lower 48 · one dot per county</p>
+          <p className="mt-1 hidden text-xs text-muted sm:block">Lower 48 · markets, stores, and your sheets</p>
         </div>
         <CountySearch />
         <button

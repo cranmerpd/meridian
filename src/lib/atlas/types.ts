@@ -22,6 +22,7 @@ export type Pin = {
   y: number;
   label: string;
   value: number | null;
+  note?: string;
 };
 
 type LayerBase = {
@@ -37,6 +38,9 @@ type LayerBase = {
 export type CountyLayer = LayerBase & {
   kind: "counties";
   values: Record<string, number>;
+  categories?: Record<string, string>;
+  details?: Record<string, string>;
+  colorBy?: "value" | "category";
   matchedRows: number;
   unmatchedRows: number;
   rowCount: number;

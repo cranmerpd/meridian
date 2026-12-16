@@ -23,6 +23,30 @@ export const RAMPS: Record<RampId, { name: string; stops: string[] }> = {
 
 export const RAMP_IDS = Object.keys(RAMPS) as RampId[];
 
+export const CATEGORY_COLORS = [
+  "#0e6b68",
+  "#c56a34",
+  "#2f5e9e",
+  "#6b3f73",
+  "#2a6234",
+  "#a33b4a",
+  "#8d7044",
+  "#1f6f8a",
+  "#5c4a8a",
+  "#8a4b2f",
+  "#3d6b58",
+  "#6e4a3a",
+];
+
+export function categoryPalette(labels: Iterable<string>): Map<string, string> {
+  const unique = [...new Set(labels)].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const map = new Map<string, string>();
+  unique.forEach((label, index) => {
+    map.set(label, CATEGORY_COLORS[index % CATEGORY_COLORS.length]!);
+  });
+  return map;
+}
+
 function hexToRgb(hex: string): [number, number, number] {
   const value = hex.slice(1);
   return [

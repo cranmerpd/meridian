@@ -1,8 +1,9 @@
 import { create } from "zustand";
+import { partnerLayers } from "@/lib/atlas/partner";
 import { sampleCountyLayer, samplePinLayer } from "@/lib/atlas/sample";
 import type { Agg, AtlasLayer, ClassMode, CountyLayer, RampId } from "@/lib/atlas/types";
 
-const STORAGE_KEY = "meridian.atlas.v1";
+const STORAGE_KEY = "meridian.atlas.v2";
 
 export type ViewState = { x: number; y: number; k: number };
 
@@ -32,7 +33,7 @@ type AtlasState = Persisted & {
   setPaint: (id: string) => void;
   patchCounty: (
     id: string,
-    patch: Partial<Pick<CountyLayer, "ramp" | "mode" | "classes" | "agg">>,
+    patch: Partial<Pick<CountyLayer, "ramp" | "mode" | "classes" | "agg" | "colorBy">>,
   ) => void;
   patchRamp: (id: string, ramp: RampId) => void;
   loadSample: () => void;
@@ -45,11 +46,11 @@ function paintFrom(layers: AtlasLayer[], current: string | null): string | null 
 }
 
 function freshSample(): Persisted {
-  const counties = sampleCountyLayer();
-  const pins = samplePinLayer();
+  const layers = partnerLayers();
+  const paint = layers.find((layer) => layer.id === "partner-markets");
   return {
-    layers: [counties, pins],
-    paintId: counties.id,
+    layers,
+    paintId: paint?.kind === "counties" ? paint.id : paintFrom(layers, null),
     showStates: true,
     showLabels: false,
     dotScale: 1,

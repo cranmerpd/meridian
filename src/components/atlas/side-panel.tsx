@@ -66,11 +66,16 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
 
   function exportLayer() {
     if (!paint) return;
-    const lines = ["fips,county,state,value"];
+    const lines = paint.categories ? ["fips,county,state,value,category"] : ["fips,county,state,value"];
     for (const county of placed) {
       const value = paint.values[county.fips];
       if (value == null) continue;
-      lines.push(`${county.fips},"${county.name.replaceAll('"', '""')}",${county.state},${value}`);
+      const category = paint.categories?.[county.fips]?.replaceAll('"', '""') ?? "";
+      lines.push(
+        `${county.fips},"${county.name.replaceAll('"', '""')}",${county.state},${value}${
+          paint.categories ? `,"${category}"` : ""
+        }`,
+      );
     }
     const slug = paint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     downloadText(`${slug || "meridian"}-counties.csv`, lines.join("\n"));
@@ -84,7 +89,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
           <span className="text-xs tabular-nums text-muted">{layers.length}</span>
         </div>
         <p className="mt-1 text-sm leading-snug text-pretty text-muted">
-          Sheets stay in this browser. Turn a layer off without losing it.
+          Market ZIPs and the 2026 store list are already here. Hide a layer without deleting it. New sheets stay in this browser.
         </p>
       </div>
 
@@ -173,6 +178,22 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
         {paint ? (
           <section className="mt-5 px-1">
             <h3 className="text-xs tracking-wide text-muted uppercase">Color</h3>
+            {paint.categories ? (
+              <div className="mt-2 grid grid-cols-2 gap-1">
+                <ClassButton
+                  active={paint.colorBy === "category"}
+                  onClick={() => patchCounty(paint.id, { colorBy: "category" })}
+                  label="By name"
+                />
+                <ClassButton
+                  active={paint.colorBy !== "category"}
+                  onClick={() => patchCounty(paint.id, { colorBy: "value" })}
+                  label="By count"
+                />
+              </div>
+            ) : null}
+            {paint.colorBy === "category" ? null : (
+              <>
             <div className="mt-2 flex gap-2">
               {RAMP_IDS.map((ramp) => (
                 <button
@@ -211,6 +232,8 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                 label="Even"
               />
             </div>
+              </>
+            )}
           </section>
         ) : null}
 
@@ -249,6 +272,9 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                       <span className="w-4 text-xs tabular-nums text-muted">{index + 1}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-ink">{countyLabel(entry.county)}</span>
+                        {paint.categories?.[entry.fips] ? (
+                          <span className="block truncate text-xs text-muted">{paint.categories[entry.fips]}</span>
+                        ) : null}
                         <span className="mt-1 block h-1 overflow-hidden rounded-full bg-line">
                           <span
                             className="block h-full rounded-full bg-accent"

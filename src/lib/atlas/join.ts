@@ -1,5 +1,6 @@
 import { byFips, placed, projectPoint, STATE_NAME } from "@/lib/atlas/geo";
 import { parseNumber } from "@/lib/atlas/parse";
+import { lookupZip, zip5 } from "@/lib/atlas/zips";
 import type {
   Agg,
   AtlasLayer,
@@ -191,6 +192,9 @@ export type ColumnGuess = {
   fipsCol: string;
   countyCol: string;
   stateCol: string;
+  zipCol: string;
+  categoryCol: string;
+  leaderCol: string;
   valueCol: string;
   latCol: string;
   lonCol: string;
@@ -218,14 +222,26 @@ export function guessColumns(columns: string[], rows: Record<string, string>[]):
   );
   const latCol = findHeader(columns, (key) => /^(lat|latitude|y)$/.test(key));
   const lonCol = findHeader(columns, (key) => /^(lon|lng|long|longitude|x)$/.test(key));
+  const zipCol = findHeader(columns, (key) => /^(zip|zip code|zipcode|postal|postal code|postcode)$/.test(key));
+  const categoryCol = findHeader(columns, (key) => {
+    if (!/^(local market|market|territory|sales territory|category|group|banner|brand)$/.test(key)) {
+      return false;
+    }
+    return numericRatio(rows, columns.find((column) => headerKey(column) === key) ?? "") < 0.5;
+  });
+  const leaderCol = findHeader(columns, (key) => /^(local leader|leader|rep|owner)$/.test(key));
   const reserved = new Set(
-    [fipsCol, countyCol, stateCol, latCol, lonCol].filter(Boolean).map(headerKey),
+    [fipsCol, countyCol, stateCol, latCol, lonCol, zipCol, categoryCol, leaderCol].filter(Boolean).map(headerKey),
   );
   const labelCol =
     findHeader(
       columns,
-      (key) => !reserved.has(key) && /^(name|label|customer|account|site|location|office|city)$/.test(key),
-    ) || countyCol;
+      (key) =>
+        !reserved.has(key) &&
+        /^(name|label|customer|account|site|location|office|city|store|gm name)$/.test(key),
+    ) ||
+    categoryCol ||
+    countyCol;
 
   const numeric = columns.filter((column) => {
     const key = headerKey(column);
@@ -240,11 +256,35 @@ export function guessColumns(columns: string[], rows: Record<string, string>[]):
   });
   const valueCol = numeric[0] ?? "";
   const pinValueCol = valueCol;
-  const canCounties = Boolean(fipsCol || countyCol);
-  const canPins = Boolean(latCol && lonCol);
+  const canCounties = Boolean(fipsCol || countyCol || zipCol);
+  const canPins = Boolean((latCol && lonCol) || zipCol);
+  const placeCol = findHeader(columns, (key) => /^(store|store number|address)$/.test(key));
   const mode: DrawMode =
-    canCounties && canPins ? "both" : canCounties ? "counties" : canPins ? "pins" : "counties";
-  return { fipsCol, countyCol, stateCol, valueCol, latCol, lonCol, labelCol, pinValueCol, mode };
+    latCol && lonCol && (fipsCol || countyCol || zipCol)
+      ? "both"
+      : placeCol && zipCol
+        ? "both"
+        : canPins && !canCounties
+          ? "pins"
+          : canCounties && canPins && !fipsCol && !countyCol && !placeCol
+            ? "counties"
+            : canCounties
+              ? "counties"
+              : "pins";
+  return {
+    fipsCol,
+    countyCol,
+    stateCol,
+    zipCol,
+    categoryCol,
+    leaderCol,
+    valueCol,
+    latCol,
+    lonCol,
+    labelCol,
+    pinValueCol,
+    mode,
+  };
 }
 
 export type JoinDraft = {
@@ -254,6 +294,9 @@ export type JoinDraft = {
   fipsCol: string;
   countyCol: string;
   stateCol: string;
+  zipCol: string;
+  categoryCol: string;
+  leaderCol: string;
   valueCol: string;
   agg: Agg;
   latCol: string;
@@ -267,6 +310,34 @@ export type JoinDraft = {
 };
 
 type Acc = { sum: number; max: number; n: number; valued: number };
+
+function locateRow(
+  draft: JoinDraft,
+  row: Record<string, string>,
+): PlacedCounty | "ambiguous" | null {
+  if (draft.fipsCol || draft.countyCol) {
+    const hit = matchCounty(
+      draft.fipsCol ? (row[draft.fipsCol] ?? "") : "",
+      draft.countyCol ? (row[draft.countyCol] ?? "") : "",
+      draft.stateCol ? (row[draft.stateCol] ?? "") : "",
+    );
+    if (hit) return hit;
+  }
+  if (!draft.zipCol) return null;
+  const zip = zip5(row[draft.zipCol] ?? "");
+  if (!zip) return null;
+  const found = lookupZip(zip);
+  if (!found) return null;
+  return byFips.get(found.fips) ?? null;
+}
+
+function rowLabel(draft: JoinDraft, row: Record<string, string>): string {
+  const named = draft.labelCol ? (row[draft.labelCol] ?? "").trim() : "";
+  if (named) return named;
+  const zip = draft.zipCol ? zip5(row[draft.zipCol] ?? "") : null;
+  const place = [row[draft.countyCol], row[draft.stateCol]].filter(Boolean).join(", ");
+  return place || zip || "Pin";
+}
 
 function finish(acc: Acc, agg: Agg): number {
   if (agg === "count") return acc.n;
@@ -285,20 +356,17 @@ export function buildLayers(
   const wantPins = draft.mode === "pins" || draft.mode === "both";
 
   if (wantCounties) {
-    if (!draft.fipsCol && !draft.countyCol) {
-      return { layers: [], error: "Pick a county column or a FIPS column." };
+    if (!draft.fipsCol && !draft.countyCol && !draft.zipCol) {
+      return { layers: [], error: "Pick a county, FIPS, or ZIP column." };
     }
     const grouped = new Map<string, Acc>();
+    const cats = new Map<string, Map<string, { n: number; leaders: Set<string> }>>();
     const issues: string[] = [];
     let unmatched = 0;
     let matched = 0;
     let ambiguous = 0;
     for (const row of rows) {
-      const hit = matchCounty(
-        draft.fipsCol ? (row[draft.fipsCol] ?? "") : "",
-        draft.countyCol ? (row[draft.countyCol] ?? "") : "",
-        draft.stateCol ? (row[draft.stateCol] ?? "") : "",
-      );
+      const hit = locateRow(draft, row);
       if (hit === "ambiguous") {
         ambiguous += 1;
         unmatched += 1;
@@ -314,7 +382,8 @@ export function buildLayers(
       if (!hit) {
         unmatched += 1;
         if (issues.length < 8) {
-          const label = [row[draft.countyCol], row[draft.stateCol], row[draft.fipsCol]]
+          const zip = draft.zipCol ? zip5(row[draft.zipCol] ?? "") : null;
+          const label = [row[draft.countyCol], row[draft.stateCol], row[draft.fipsCol], zip]
             .filter(Boolean)
             .join(", ");
           if (label) issues.push(`No match for ${label}`);
@@ -335,15 +404,42 @@ export function buildLayers(
         acc.max = Math.max(acc.max, value);
       }
       grouped.set(hit.fips, acc);
+      const category = draft.categoryCol ? (row[draft.categoryCol] ?? "").trim() : "";
+      if (category && !/^(grand total|\(blank\))$/i.test(category)) {
+        const bucket = cats.get(hit.fips) ?? new Map();
+        const slot = bucket.get(category) ?? { n: 0, leaders: new Set<string>() };
+        slot.n += 1;
+        const leader = draft.leaderCol ? (row[draft.leaderCol] ?? "").trim() : "";
+        if (leader && !leader.includes("@")) slot.leaders.add(leader);
+        bucket.set(category, slot);
+        cats.set(hit.fips, bucket);
+      }
     }
     if (grouped.size === 0) {
       return {
         layers: [],
-        error: "No continental counties matched. Check the state and county columns, or use a 5-digit FIPS code.",
+        error: "No continental counties matched. Check the ZIP, state, and county columns, or use a 5-digit FIPS code.",
       };
     }
     const values: Record<string, number> = {};
     for (const [fips, acc] of grouped) values[fips] = finish(acc, draft.agg);
+    const categories: Record<string, string> = {};
+    const details: Record<string, string> = {};
+    if (cats.size > 0) {
+      for (const [fips, bucket] of cats) {
+        const ranked = [...bucket.entries()].sort((a, b) => b[1].n - a[1].n);
+        const top = ranked[0];
+        if (!top) continue;
+        categories[fips] = top[0];
+        details[fips] = ranked
+          .slice(0, 3)
+          .map(([label, slot]) => {
+            const who = [...slot.leaders].slice(0, 2).join(", ");
+            return who ? `${label} · ${who} (${slot.n})` : `${label} (${slot.n})`;
+          })
+          .join(" · ");
+      }
+    }
     if (ambiguous > 0 && !issues.some((issue) => issue.includes("city and a county"))) {
       issues.unshift(`${ambiguous} rows were ambiguous.`);
     }
@@ -357,6 +453,9 @@ export function buildLayers(
       ramp: draft.ramp,
       issues,
       values,
+      categories: Object.keys(categories).length > 0 ? categories : undefined,
+      details: Object.keys(details).length > 0 ? details : undefined,
+      colorBy: new Set(Object.values(categories)).size >= 3 ? "category" : "value",
       matchedRows: matched,
       unmatchedRows: unmatched,
       rowCount: rows.length,
@@ -369,15 +468,43 @@ export function buildLayers(
   }
 
   if (wantPins) {
-    if (!draft.latCol || !draft.lonCol) {
-      if (layers.length === 0) return { layers: [], error: "Pick latitude and longitude columns for pins." };
+    const zipPins = Boolean(draft.zipCol) && !(draft.latCol && draft.lonCol);
+    if ((!draft.latCol || !draft.lonCol) && !draft.zipCol) {
+      if (layers.length === 0) {
+        return { layers: [], error: "Pick latitude and longitude, or a ZIP column, for pins." };
+      }
     } else {
       const pins: Pin[] = [];
       let skipped = 0;
       let offMap = 0;
+      const zipTotals = new Map<string, number>();
+      if (zipPins) {
+        for (const row of rows) {
+          const zip = zip5(row[draft.zipCol] ?? "");
+          if (zip) zipTotals.set(zip, (zipTotals.get(zip) ?? 0) + 1);
+        }
+      }
+      const zipUsed = new Map<string, number>();
       for (const row of rows) {
-        const lat = parseNumber(row[draft.latCol] ?? "");
-        const lon = parseNumber(row[draft.lonCol] ?? "");
+        let lat = draft.latCol ? parseNumber(row[draft.latCol] ?? "") : null;
+        let lon = draft.lonCol ? parseNumber(row[draft.lonCol] ?? "") : null;
+        if ((lat == null || lon == null) && draft.zipCol) {
+          const zip = zip5(row[draft.zipCol] ?? "");
+          const found = zip ? lookupZip(zip) : null;
+          if (found) {
+            const total = zipTotals.get(zip!) ?? 1;
+            const index = zipUsed.get(zip!) ?? 0;
+            zipUsed.set(zip!, index + 1);
+            if (total > 1) {
+              const angle = (index / total) * Math.PI * 2;
+              lon = found.lon + Math.cos(angle) * 0.045;
+              lat = found.lat + Math.sin(angle) * 0.045;
+            } else {
+              lat = found.lat;
+              lon = found.lon;
+            }
+          }
+        }
         if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
           skipped += 1;
           continue;
@@ -388,24 +515,20 @@ export function buildLayers(
           continue;
         }
         const value = draft.pinValueCol ? parseNumber(row[draft.pinValueCol] ?? "") : null;
-        const label =
-          (draft.labelCol ? row[draft.labelCol] : "") ||
-          [row[draft.countyCol], row[draft.stateCol]].filter(Boolean).join(", ") ||
-          "Pin";
         pins.push({
           id: crypto.randomUUID(),
           lat,
           lon,
           x: point[0],
           y: point[1],
-          label,
+          label: rowLabel(draft, row),
           value,
         });
       }
       if (pins.length === 0 && layers.length === 0) {
         return {
           layers: [],
-          error: "No pins landed on the continental map. Latitude and longitude need to be decimal degrees.",
+          error: "No pins landed on the continental map. Use decimal degrees, or a ZIP in the lower 48.",
         };
       }
       if (pins.length > 0) {

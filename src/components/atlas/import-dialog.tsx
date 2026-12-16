@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { buildLayers, guessColumns, type JoinDraft } from "@/lib/atlas/join";
 import { sheetColumns, parseSpreadsheet } from "@/lib/atlas/parse";
+import { ensureZips } from "@/lib/atlas/zips";
 import type { Agg, ClassMode, CountyLayer, DrawMode, PinLayer, RampId, TableSheet } from "@/lib/atlas/types";
 import { RAMP_IDS, RAMPS } from "@/lib/atlas/color";
 import { cn } from "@/lib/cn";
@@ -46,8 +47,8 @@ function ImportForm({
   useEffect(() => {
     let cancelled = false;
     setPending(true);
-    void parseSpreadsheet(file)
-      .then((sheets) => {
+    void Promise.all([parseSpreadsheet(file), ensureZips()])
+      .then(([sheets]) => {
         if (cancelled) return;
         const first = sheets[0];
         if (!first) {
@@ -66,6 +67,9 @@ function ImportForm({
           fipsCol: guess.fipsCol,
           countyCol: guess.countyCol,
           stateCol: guess.stateCol,
+          zipCol: guess.zipCol,
+          categoryCol: guess.categoryCol,
+          leaderCol: guess.leaderCol,
           valueCol: guess.valueCol,
           agg: guess.valueCol ? "sum" : "count",
           latCol: guess.latCol,
@@ -112,6 +116,9 @@ function ImportForm({
       fipsCol: guess.fipsCol,
       countyCol: guess.countyCol,
       stateCol: guess.stateCol,
+      zipCol: guess.zipCol,
+      categoryCol: guess.categoryCol,
+      leaderCol: guess.leaderCol,
       valueCol: guess.valueCol,
       agg: guess.valueCol ? "sum" : "count",
       latCol: guess.latCol,
@@ -133,7 +140,7 @@ function ImportForm({
         <div>
           <Dialog.Title className="font-display text-2xl text-ink">Add a layer</Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-pretty text-muted">
-            County sheets color the dots. Latitude and longitude become pins. Nothing is uploaded.
+            County or ZIP sheets color the dots. A ZIP, or latitude and longitude, can drop pins. Nothing leaves this browser.
           </Dialog.Description>
         </div>
         <Dialog.Close className="flex size-11 items-center justify-center rounded-lg text-muted" aria-label="Close">
@@ -210,6 +217,8 @@ function ImportForm({
             <div className="grid gap-3 sm:grid-cols-2">
               <SelectField label="FIPS" value={draft.fipsCol} columns={columns} onChange={(fipsCol) => patch({ fipsCol })} />
               <SelectField label="County" value={draft.countyCol} columns={columns} onChange={(countyCol) => patch({ countyCol })} />
+              <SelectField label="ZIP" value={draft.zipCol} columns={columns} onChange={(zipCol) => patch({ zipCol })} />
+              <SelectField label="Category" value={draft.categoryCol} columns={columns} onChange={(categoryCol) => patch({ categoryCol })} />
               <SelectField label="State" value={draft.stateCol} columns={columns} onChange={(stateCol) => patch({ stateCol })} />
               <SelectField
                 label="Value"
@@ -250,6 +259,7 @@ function ImportForm({
             <div className="grid gap-3 sm:grid-cols-2">
               <SelectField label="Latitude" value={draft.latCol} columns={columns} onChange={(latCol) => patch({ latCol })} />
               <SelectField label="Longitude" value={draft.lonCol} columns={columns} onChange={(lonCol) => patch({ lonCol })} />
+              <SelectField label="ZIP" value={draft.zipCol} columns={columns} onChange={(zipCol) => patch({ zipCol })} />
               <SelectField label="Pin label" value={draft.labelCol} columns={columns} onChange={(labelCol) => patch({ labelCol })} />
               <SelectField
                 label="Pin value"
