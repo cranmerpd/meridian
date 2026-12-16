@@ -13,7 +13,9 @@ import {
   projectPoint,
   stateLabels,
   statePaths,
+  unproject,
 } from "@/lib/atlas/geo";
+import { countyAt, countyShapes, ensureCountyShapes, type CountyShape } from "@/lib/atlas/shapes";
 import { countyLabel } from "@/lib/atlas/join";
 import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
@@ -86,6 +88,71 @@ const Dots = memo(function Dots({
   );
 });
 
+const CountyShapes = memo(function CountyShapes({
+  shapes,
+  fills,
+  rings,
+  opacity,
+  selectedFips,
+}: {
+  shapes: CountyShape[];
+  fills: string[];
+  rings: Ring[];
+  opacity: number;
+  selectedFips: string | null;
+}) {
+  const indexOf = useMemo(() => {
+    const map = new Map<string, number>();
+    placed.forEach((county, index) => map.set(county.fips, index));
+    return map;
+  }, []);
+  const selected = shapes.find((shape) => shape.fips === selectedFips);
+  return (
+    <g>
+      {shapes.map((shape) => {
+        const index = indexOf.get(shape.fips);
+        const fill = index == null ? "var(--color-quiet)" : fills[index];
+        return (
+          <path
+            key={shape.fips}
+            d={shape.d}
+            fill={fill}
+            stroke="var(--color-line)"
+            strokeWidth={0.35}
+            vectorEffect="non-scaling-stroke"
+            opacity={opacity}
+          />
+        );
+      })}
+      {shapes.map((shape) => {
+        const index = indexOf.get(shape.fips);
+        const ring = index == null ? undefined : rings[index];
+        if (!ring?.lit) return null;
+        return (
+          <path
+            key={`${shape.fips}-ring`}
+            d={shape.d}
+            fill="none"
+            stroke={ring.color}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+            opacity={ring.opacity}
+          />
+        );
+      })}
+      {selected ? (
+        <path
+          d={selected.d}
+          fill="none"
+          stroke="var(--color-ink)"
+          strokeWidth={2.4}
+          vectorEffect="non-scaling-stroke"
+        />
+      ) : null}
+    </g>
+  );
+});
+
 export function CountyMap() {
   const svgRef = useRef<SVGSVGElement>(null);
   const layers = useAtlas((state) => state.layers);
@@ -104,6 +171,9 @@ export function CountyMap() {
   const select = useAtlas((state) => state.select);
   const setDotScale = useAtlas((state) => state.setDotScale);
   const setShowStates = useAtlas((state) => state.setShowStates);
+  const asCounties = useAtlas((state) => state.asCounties);
+  const setAsCounties = useAtlas((state) => state.setAsCounties);
+  const [shapeList, setShapeList] = useState<CountyShape[] | null>(null);
 
   const [ready, setReady] = useState(false);
   const [tip, setTip] = useState<{ x: number; y: number; title: string; lines: string[] } | null>(
@@ -213,6 +283,16 @@ export function CountyMap() {
     };
   }
 
+  function pickCounty(mx: number, my: number) {
+    if (asCounties && shapeList) {
+      const point = unproject(mx, my);
+      if (!point) return null;
+      const fips = countyAt(point[0], point[1]);
+      return fips ? (byFips.get(fips) ?? null) : null;
+    }
+    return nearestCounty(mx, my, radius * 1.8);
+  }
+
   function tooltipForCounty(fips: string): { title: string; lines: string[] } | null {
     const county = byFips.get(fips);
     if (!county) return null;
@@ -243,6 +323,17 @@ export function CountyMap() {
   useEffect(() => {
     setReady(true);
   }, []);
+
+  useEffect(() => {
+    if (!asCounties) return;
+    let live = true;
+    void ensureCountyShapes().then(() => {
+      if (live) setShapeList(countyShapes());
+    });
+    return () => {
+      live = false;
+    };
+  }, [asCounties]);
 
   useEffect(() => {
     if (!ready) return;
@@ -331,7 +422,7 @@ export function CountyMap() {
             });
             return;
           }
-          const county = nearestCounty(mapped.mx, mapped.my, radius * 1.8);
+          const county = pickCounty(mapped.mx, mapped.my);
           if (!county) {
             setTip(null);
             return;
@@ -346,7 +437,7 @@ export function CountyMap() {
           if (!active || active.moved) return;
           const mapped = toMap(event.clientX, event.clientY);
           if (!mapped) return;
-          const county = nearestCounty(mapped.mx, mapped.my, radius * 1.8);
+          const county = pickCounty(mapped.mx, mapped.my);
           select(county && county.fips !== selectedFips ? county.fips : null);
         }}
         onPointerLeave={() => setTip(null)}
@@ -366,7 +457,7 @@ export function CountyMap() {
       >
         <rect width={MAP_W} height={MAP_H} fill="var(--color-field)" />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          {showStates
+          {showStates && !(asCounties && shapeList)
             ? statePaths.map((feature) => (
                 <path
                   key={feature.usps}
@@ -378,7 +469,29 @@ export function CountyMap() {
                 />
               ))
             : null}
-          <Dots fills={fills} rings={rings} radius={radius} zoom={view.k} fillOpacity={paint?.opacity ?? 1} />
+          {asCounties && shapeList ? (
+            <CountyShapes
+              shapes={shapeList}
+              fills={fills}
+              rings={rings}
+              opacity={paint?.opacity ?? 1}
+              selectedFips={selectedFips}
+            />
+          ) : (
+            <Dots fills={fills} rings={rings} radius={radius} zoom={view.k} fillOpacity={paint?.opacity ?? 1} />
+          )}
+          {showStates && asCounties && shapeList
+            ? statePaths.map((feature) => (
+                <path
+                  key={feature.usps}
+                  d={feature.d}
+                  fill="none"
+                  stroke="var(--color-guide)"
+                  strokeWidth={1.4}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))
+            : null}
           {zipDots.length > 0 ? (
             <g>
               {[...zipDots]
@@ -396,7 +509,7 @@ export function CountyMap() {
               ))}
             </g>
           ) : null}
-          {selected ? (
+          {selected && !(asCounties && shapeList) ? (
             <circle
               cx={selected.x}
               cy={selected.y}
@@ -478,6 +591,25 @@ export function CountyMap() {
           />
         </div>
         <div className="pointer-events-auto flex items-center gap-2 self-end rounded-card border border-line bg-surface px-3 py-2 shadow-float">
+          <div className="pointer-events-auto flex overflow-hidden rounded-lg border border-line">
+            <button
+              type="button"
+              onClick={() => setAsCounties(false)}
+              aria-pressed={!asCounties}
+              className={cn("h-9 px-2 text-xs", !asCounties ? "bg-ink text-paper" : "text-muted")}
+            >
+              Dots
+            </button>
+            <button
+              type="button"
+              onClick={() => setAsCounties(true)}
+              aria-pressed={asCounties}
+              className={cn("h-9 px-2 text-xs", asCounties ? "bg-ink text-paper" : "text-muted")}
+            >
+              Counties
+            </button>
+          </div>
+          {asCounties ? null : (
           <label className="flex items-center gap-2 text-xs text-muted">
             Dots
             <input
@@ -491,6 +623,7 @@ export function CountyMap() {
               className="h-1 w-20 accent-accent"
             />
           </label>
+          )}
           <label className="flex items-center gap-2 text-xs text-muted">
             Pins
             <input

@@ -113,6 +113,13 @@ export function nearestCounty(x: number, y: number, maxDist: number): PlacedCoun
   return best;
 }
 
+export function unproject(x: number, y: number): [number, number] | null {
+  const invert = (projection as unknown as { invert?: (xy: [number, number]) => [number, number] | null }).invert;
+  const point = invert?.([x, y]);
+  if (!point || Number.isNaN(point[0]) || Number.isNaN(point[1])) return null;
+  return [point[0], point[1]];
+}
+
 export function projectPoint(lon: number, lat: number): [number, number] | null {
   const point = projection([lon, lat]);
   if (!point) return null;

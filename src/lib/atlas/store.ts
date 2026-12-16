@@ -18,6 +18,7 @@ type Persisted = {
   dotScale: number;
   pinScale: number;
   gap: Gap;
+  asCounties: boolean;
   places: Record<string, string>;
 };
 
@@ -31,6 +32,7 @@ type AtlasState = Persisted & {
   setDotScale: (dotScale: number) => void;
   setPinScale: (pinScale: number) => void;
   setGap: (gap: Gap) => void;
+  setAsCounties: (asCounties: boolean) => void;
   setShowStates: (showStates: boolean) => void;
   setShowLabels: (showLabels: boolean) => void;
   setRank: (rank: "high" | "low") => void;
@@ -77,6 +79,7 @@ function freshSample(): Persisted {
     dotScale: 1,
     pinScale: 1,
     gap: "all",
+    asCounties: false,
     places: {},
   };
 }
@@ -99,6 +102,7 @@ function load(): Persisted | null {
       dotScale: typeof parsed.dotScale === "number" ? parsed.dotScale : 1,
       pinScale: typeof parsed.pinScale === "number" ? parsed.pinScale : 0.85,
       gap: parsed.gap === "inside" || parsed.gap === "outside" ? parsed.gap : "all",
+      asCounties: Boolean(parsed.asCounties),
       places: parsed.places && typeof parsed.places === "object" ? parsed.places : {},
     };
   } catch {
@@ -116,6 +120,7 @@ function persist(state: AtlasState) {
     dotScale: state.dotScale,
     pinScale: state.pinScale,
     gap: state.gap,
+    asCounties: state.asCounties,
     places: state.places,
   };
   try {
@@ -140,6 +145,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
   setDotScale: (dotScale) => set({ dotScale }),
   setPinScale: (pinScale) => set({ pinScale }),
   setGap: (gap) => set({ gap }),
+  setAsCounties: (asCounties) => set({ asCounties }),
   setShowStates: (showStates) => set({ showStates }),
   setShowLabels: (showLabels) => set({ showLabels }),
   setRank: (rank) => set({ rank }),
@@ -235,6 +241,7 @@ export const useAtlas = create<AtlasState>((set, get) => ({
       dotScale: typeof next.dotScale === "number" ? next.dotScale : 1,
       pinScale: typeof next.pinScale === "number" ? next.pinScale : 1,
       gap: next.gap === "inside" || next.gap === "outside" ? next.gap : "all",
+      asCounties: Boolean(next.asCounties),
       places: next.places && typeof next.places === "object" ? next.places : {},
       selectedFips: null,
     }),
