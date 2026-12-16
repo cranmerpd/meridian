@@ -103,7 +103,8 @@ export function CountyMap() {
 
   const paint = shownPaint(layers, paintId);
 
-  const radius = (BASE_RADIUS * dotScale) / Math.pow(view.k, 1.65);
+  const radius =
+    Math.max(BASE_RADIUS * dotScale * 0.62, (BASE_RADIUS * dotScale) / Math.pow(view.k, 0.18)) / view.k;
 
   const covered = useMemo(() => coveredSet(layers), [layers]);
   const shown = useMemo(() => {
