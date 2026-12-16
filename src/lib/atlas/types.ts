@@ -1,4 +1,4 @@
-export type RampId = "tide" | "ink" | "copper" | "pine";
+export type RampId = "tide" | "ink" | "copper" | "pine" | "steel" | "berry" | "violet" | "wine";
 
 export type ClassMode = "continuous" | "quantile" | "equal";
 

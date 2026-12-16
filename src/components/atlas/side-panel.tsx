@@ -202,21 +202,22 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                         )}
                         aria-pressed={coloring}
                       >
-                        {coloring ? "Coloring the map" : "Use for color"}
+                        {coloring ? "Numbers" : "Use for numbers"}
                       </button>
-                      <div className="mt-1.5 flex gap-1">
+                      <div className="mt-1.5 grid grid-cols-4 gap-1">
                         {RAMP_IDS.map((ramp) => (
                           <button
                             key={ramp}
                             type="button"
                             aria-label={RAMPS[ramp].name}
+                            title={RAMPS[ramp].name}
                             aria-pressed={layer.ramp === ramp}
                             onClick={() => {
                               setFocus(layer.id);
                               patchCounty(layer.id, { ramp });
                             }}
                             className={cn(
-                              "h-6 flex-1 rounded-full",
+                              "h-3.5 rounded-full",
                               layer.ramp === ramp && "ring-2 ring-ink ring-offset-1 ring-offset-paper",
                             )}
                             style={{ background: `linear-gradient(90deg, ${RAMPS[ramp].stops.join(", ")})` }}

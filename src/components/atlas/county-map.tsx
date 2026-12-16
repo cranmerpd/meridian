@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
+import { buildScale, categoryPalette, colorFor, formatNum, layerColor, mixWeighted } from "@/lib/atlas/color";
 import { coveredSet, marketName, visibleValues, type Gap } from "@/lib/atlas/gap";
 import {
   BASE_RADIUS,
@@ -53,7 +53,6 @@ const CountyShapes = memo(function CountyShapes({
   borders,
   fills,
   outlines,
-  opacity,
   selectedFips,
   showStates,
 }: {
@@ -61,7 +60,6 @@ const CountyShapes = memo(function CountyShapes({
   borders: CountyBorders;
   fills: string[];
   outlines: { id: string; d: string; color: string; opacity: number }[];
-  opacity: number;
   selectedFips: string | null;
   showStates: boolean;
 }) {
@@ -82,7 +80,6 @@ const CountyShapes = memo(function CountyShapes({
             d={shape.d}
             fill={fill}
             stroke="none"
-            opacity={fill === "transparent" ? 1 : opacity}
           />
         );
       })}
@@ -187,19 +184,41 @@ export function CountyMap() {
   }, [paint, covered, gap]);
 
   const fills = useMemo(() => {
-    if (!paint || !paint.visible) return placed.map(() => "var(--color-quiet)");
-    if (paint.colorBy === "category" && paint.categories && gap === "all") {
-      const palette = categoryPalette(Object.values(paint.categories));
-      return placed.map((county) => {
-        const name = paint.categories?.[county.fips];
-        return name ? (palette.get(name) ?? "var(--color-quiet)") : "var(--color-quiet)";
-      });
-    }
-    const scale = buildScale(Object.values(shown), paint.mode, paint.classes);
-    return placed.map((county) =>
-      colorFor(shown[county.fips], scale, paint.ramp, paint.mode, paint.classes),
+    const painters = layers.filter(
+      (layer): layer is CountyLayer => layer.kind === "counties" && !layer.outline && layer.visible,
     );
-  }, [paint, shown, gap]);
+    const prepared = painters.map((layer) => {
+      const values = visibleValues(layer, covered, gap);
+      const weight = layer.opacity ?? 1;
+      if (layer.colorBy === "category" && layer.categories && gap === "all") {
+        const palette = categoryPalette(Object.values(layer.categories));
+        return {
+          weight,
+          colorAt: (fips: string) => {
+            const name = layer.categories?.[fips];
+            return name ? (palette.get(name) ?? null) : null;
+          },
+        };
+      }
+      const scale = buildScale(Object.values(values), layer.mode, layer.classes);
+      return {
+        weight,
+        colorAt: (fips: string) => {
+          const value = values[fips];
+          if (value == null) return null;
+          return colorFor(value, scale, layer.ramp, layer.mode, layer.classes);
+        },
+      };
+    });
+    return placed.map((county) => {
+      const parts: { hex: string; weight: number }[] = [];
+      for (const painter of prepared) {
+        const hex = painter.colorAt(county.fips);
+        if (hex?.startsWith("#")) parts.push({ hex, weight: painter.weight });
+      }
+      return parts.length === 0 ? "transparent" : mixWeighted(parts);
+    });
+  }, [layers, covered, gap]);
 
   const outlines = useMemo(() => {
     if (!shapeList) return [];
@@ -458,7 +477,6 @@ export function CountyMap() {
               borders={borders}
               fills={fills}
               outlines={outlines}
-              opacity={paint?.opacity ?? 1}
               selectedFips={selectedFips}
               showStates={showStates}
             />
@@ -803,7 +821,7 @@ function LayerReadout({
       <p className="truncate text-xs text-muted">{layer.name}</p>
       {gap === "inside" ? <p className="text-xs text-muted">Inside the markets</p> : null}
       {gap === "outside" ? <p className="text-xs text-muted">Outside the markets</p> : null}
-      {layer.id !== coloring ? <p className="text-xs text-muted">Not coloring the map</p> : null}
+      {layer.id !== coloring ? <p className="text-xs text-muted">Numbers follow another layer</p> : null}
       <div
         className="mt-1.5 h-2.5 rounded-full"
         style={{ background: `linear-gradient(90deg, ${legendParts(scale, layer.ramp)})` }}

@@ -19,6 +19,22 @@ export const RAMPS: Record<RampId, { name: string; stops: string[] }> = {
     name: "Pine",
     stops: ["#86efac", "#22c55e", "#15803d", "#166534", "#052e16"],
   },
+  steel: {
+    name: "Steel",
+    stops: ["#93c5fd", "#3b82f6", "#1d4ed8", "#1e3a8a", "#172554"],
+  },
+  berry: {
+    name: "Berry",
+    stops: ["#f9a8d4", "#ec4899", "#be185d", "#9d174d", "#500724"],
+  },
+  violet: {
+    name: "Violet",
+    stops: ["#c4b5fd", "#8b5cf6", "#6d28d9", "#4c1d95", "#2e1065"],
+  },
+  wine: {
+    name: "Wine",
+    stops: ["#fca5a5", "#ef4444", "#b91c1c", "#7f1d1d", "#450a0a"],
+  },
 };
 
 export const RAMP_IDS = Object.keys(RAMPS) as RampId[];
@@ -128,6 +144,27 @@ export function colorFor(
   const raw = (value - scale.min) / (scale.max - scale.min);
   const eased = 0.55 + 0.45 * Math.sqrt(Math.min(1, Math.max(0, raw)));
   return mixStops(stops, eased);
+}
+
+export function mixWeighted(parts: { hex: string; weight: number }[]): string {
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  let weight = 0;
+  let remain = 1;
+  for (const part of parts) {
+    const share = Math.min(1, Math.max(0, part.weight));
+    if (share <= 0) continue;
+    const [r, g, b] = hexToRgb(part.hex);
+    red += r * share;
+    green += g * share;
+    blue += b * share;
+    weight += share;
+    remain *= 1 - share;
+  }
+  if (weight <= 0) return "transparent";
+  const alpha = Math.round((1 - remain) * 255);
+  return `#${channel(red / weight)}${channel(green / weight)}${channel(blue / weight)}${channel(alpha)}`;
 }
 
 export function formatNum(value: number): string {
