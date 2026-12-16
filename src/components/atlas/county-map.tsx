@@ -64,29 +64,32 @@ const Dots = memo(function Dots({
         const county = placed[index];
         const ring = rings[index];
         if (!county || !ring) return null;
-        const colored = (fills[index] ?? "").startsWith("#");
+        const dotOpacity = fillOpacity * (ring.lit ? ring.opacity : 1);
         return (
-          <g key={county.fips}>
+          <g key={county.fips} opacity={dotOpacity}>
             {ring.lit ? (
-              <circle
-                cx={county.x}
-                cy={county.y}
-                r={radius * 1.45}
-                fill={ring.color}
-                fillOpacity={0.22 * ring.opacity}
-              />
+              <circle cx={county.x} cy={county.y} r={radius * 2.05} fill={ring.color} />
             ) : null}
             <circle
               cx={county.x}
               cy={county.y}
               r={radius}
               fill={fills[index]}
-              fillOpacity={colored ? fillOpacity : 1}
-              stroke={ring.color}
-              strokeOpacity={ring.lit ? ring.opacity : 0.95}
-              strokeWidth={ring.lit ? Math.max(1.8, radius * zoom * 0.2) : Math.max(1.15, radius * zoom * 0.1)}
+              stroke={ring.lit ? "var(--color-paper)" : ring.color}
+              strokeWidth={ring.lit ? Math.max(2.4, radius * zoom * 0.16) : Math.max(1.35, radius * zoom * 0.12)}
               vectorEffect="non-scaling-stroke"
             />
+            {ring.lit ? (
+              <circle
+                cx={county.x}
+                cy={county.y}
+                r={radius * 1.62}
+                fill="none"
+                stroke={ring.color}
+                strokeWidth={Math.max(4, radius * zoom * 0.5)}
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
           </g>
         );
       })}
