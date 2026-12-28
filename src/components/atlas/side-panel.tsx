@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
-import { buildScale, formatNum, layerColor, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
+import { buildScale, formatMeasure, layerColor, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
 import { coveredSet, marketName, visibleValues } from "@/lib/atlas/gap";
 import { byFips, frameOn, placed } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
@@ -292,8 +292,8 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
               </button>
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-2">
-              <Stat label="Total" value={formatNum(reading.total)} />
-              <Stat label="Median" value={formatNum(reading.median)} />
+              <Stat label="Total" value={formatMeasure(reading.total, readingLayer.valueLabel)} />
+              <Stat label="Median" value={formatMeasure(reading.median, readingLayer.valueLabel)} />
               <Stat label="Counties" value={reading.covered.toLocaleString()} />
             </dl>
             <Histogram values={Object.values(reading.values)} rampStops={RAMPS[readingLayer.ramp].stops} mode={readingLayer.mode} classes={readingLayer.classes} />
@@ -333,7 +333,7 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                           />
                         </span>
                       </span>
-                      <span className="text-sm tabular-nums text-ink">{formatNum(entry.value)}</span>
+                      <span className="text-sm tabular-nums text-ink">{formatMeasure(entry.value, readingLayer.valueLabel)}</span>
                     </button>
                   </li>
                 );

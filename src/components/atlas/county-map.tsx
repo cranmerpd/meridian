@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
-import { RAMPS, buildScale, categoryPalette, colorFor, formatNum, layerColor } from "@/lib/atlas/color";
+import { RAMPS, buildScale, categoryPalette, colorFor, formatMeasure, formatNum, layerColor, salesPhrase } from "@/lib/atlas/color";
 import { coveredSet, marketName, visibleValues, type Gap } from "@/lib/atlas/gap";
 import {
   BASE_RADIUS,
@@ -308,16 +308,16 @@ export function CountyMap() {
         const who = layer.outline ? marketTeam(category)?.leads.map((lead) => lead.name).join(" · ") : "";
         lines.push(who ? `${category} · ${who}` : `${layer.name} · ${category}`);
         if (detail) lines.push(detail);
-        else if (value != null && !layer.outline) lines.push(`${formatNum(value)} ${layer.valueLabel.toLowerCase()}`);
+        else if (value != null && !layer.outline) lines.push(measureLine(layer, value));
       } else if (detail && category) {
         lines.push(
           value == null
             ? `${layer.name} · ${category}`
-            : `${layer.name} · ${formatNum(value)} · ${category}`,
+            : `${measureLine(layer, value)} · ${category}`,
         );
         lines.push(detail);
       } else {
-        lines.push(value == null ? `${layer.name} · no value` : `${layer.name} · ${formatNum(value)}`);
+        lines.push(value == null ? `${layer.name} · no value` : measureLine(layer, value));
       }
     }
     return { title: countyLabel(county), lines };
@@ -461,15 +461,13 @@ export function CountyMap() {
             }
           }
           if (bestPlace) {
-            const value = bestPlace.value == null ? null : formatNum(bestPlace.value);
+            const value = bestPlace.value == null ? null : formatMeasure(bestPlace.value, paint?.valueLabel ?? "");
+            const phrase = paint ? salesPhrase(paint.valueLabel) : null;
             setTip({
               x,
               y,
               title: bestPlace.name,
-              lines: [
-                value ? `${paint?.name ?? "Layer"} · ${value}` : (paint?.name ?? "Layer"),
-                bestPlace.note,
-              ],
+              lines: [value ? (phrase ? `${value} ${phrase}` : value) : (paint?.name ?? "Account"), bestPlace.note],
             });
             return;
           }
@@ -742,13 +740,33 @@ function GapSwitch({
   );
 }
 
-function valuePhrase(label: string): string {
-  if (/^ly sales$/i.test(label)) return "last year";
-  if (/^cy sales$/i.test(label)) return "this year";
-  return label.toLowerCase();
+function measureLine(layer: CountyLayer, value: number): string {
+  const shown = formatMeasure(value, layer.valueLabel);
+  const phrase = salesPhrase(layer.valueLabel);
+  return phrase ? `${shown} ${phrase}` : `${layer.name} · ${shown}`;
 }
 
-function roleGroups(people: MarketPerson[]): { role: string; names: string }[] {
+const MARKET_LABEL: Record<string, string> = {
+  LA: "Los Angeles",
+  Philly: "Philadelphia",
+};
+
+function marketLabel(name: string): string {
+  return MARKET_LABEL[name] ?? name;
+}
+
+function prettyAccount(name: string): string {
+  if (name !== name.toUpperCase()) return name;
+  const keep = new Set(["umc", "usa", "llc", "inc", "sda", "bc", "st"]);
+  const small = new Set(["of", "the", "and", "de", "da"]);
+  return name.toLowerCase().replace(/\b[a-z0-9']+\b/g, (word) => {
+    if (keep.has(word)) return word.toUpperCase();
+    if (small.has(word)) return word;
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  });
+}
+
+function roleGroups(people: MarketPerson[]): { role: string; names: string[] }[] {
   const order: string[] = [];
   const names = new Map<string, string[]>();
   for (const person of people) {
@@ -760,7 +778,7 @@ function roleGroups(people: MarketPerson[]): { role: string; names: string }[] {
       order.push(role);
     }
   }
-  return order.map((role) => ({ role, names: names.get(role)!.join(", ") }));
+  return order.map((role) => ({ role, names: names.get(role)! }));
 }
 
 function CountyBrief({
@@ -797,63 +815,72 @@ function CountyBrief({
   }
   return (
     <div
-      className="absolute top-3 left-3 z-10 max-h-[min(32rem,calc(100%-1.5rem))] w-[min(18rem,calc(100%-1.5rem))] overflow-y-auto rounded-card border border-line bg-surface px-3 py-2 shadow-float"
+      className="absolute top-3 left-3 z-10 max-h-[min(34rem,calc(100%-1.5rem))] w-[min(20rem,calc(100%-1.5rem))] overflow-y-auto rounded-card border border-line bg-surface px-3 py-3 shadow-float"
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <p className="font-display text-sm text-ink">{countyLabel(place)}</p>
-      <p className="mt-0.5 text-xs text-muted">{market ?? (inside ? "Inside a market" : "Outside the markets")}</p>
+      <p className="font-display text-base leading-tight text-ink">{countyLabel(place)}</p>
+      <p className="mt-0.5 text-xs text-muted">
+        {market ? `${marketLabel(market)} market` : inside ? "Inside a market" : "Outside the markets"}
+      </p>
       {team ? (
-        <div className="mt-2 border-t border-line pt-2">
-          <p className="text-xs text-muted">Who covers it</p>
-          {team.note ? <p className="mt-0.5 text-xs text-muted">{team.note}</p> : null}
-          {team.leads.map((lead) => (
-            <div key={lead.name} className="mt-1.5">
-              <p className="text-xs text-ink">
-                {lead.email ? (
-                  <a href={`mailto:${lead.email}`} className="text-ink">
-                    {lead.name}
-                  </a>
-                ) : (
-                  lead.name
-                )}
-                {lead.role ? <span className="text-muted"> · {lead.role}</span> : null}
-              </p>
-              {lead.missing ? <p className="text-xs text-muted">Not on the current roster.</p> : null}
-              {roleGroups(lead.team).map((group) => (
-                <p key={group.role} className="mt-0.5 text-xs leading-snug text-ink">
-                  <span className="text-muted">{group.role} · </span>
-                  {group.names}
+        <div className="mt-3 border-t border-line pt-2">
+          <p className="text-[11px] tracking-wide text-muted uppercase">Who covers it</p>
+          {team.note ? <p className="mt-1 text-xs text-muted">{team.note}</p> : null}
+          <div className="mt-2 space-y-3">
+            {team.leads.map((lead) => (
+              <div key={lead.name}>
+                <p className="text-sm text-ink">
+                  {lead.email ? (
+                    <a href={`mailto:${lead.email}`} className="text-ink">
+                      {lead.name}
+                    </a>
+                  ) : (
+                    lead.name
+                  )}
                 </p>
-              ))}
-            </div>
-          ))}
+                <p className="text-xs text-muted">{lead.missing ? "Not on the current roster" : lead.role}</p>
+                {roleGroups(lead.team).map((group) => (
+                  <div key={group.role} className="mt-1.5">
+                    <p className="text-[11px] text-muted">{group.role}</p>
+                    {group.names.map((name) => (
+                      <p key={name} className="text-xs text-ink">
+                        {name}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
       {gap !== "all" && value != null && ((gap === "inside" && !inside) || (gap === "outside" && inside)) ? (
-        <p className="mt-1 text-xs text-muted">Hidden by the market filter.</p>
+        <p className="mt-2 text-xs text-muted">Hidden by the market filter.</p>
       ) : null}
       {value != null || (lines && top.length > 0) ? (
-        <div className="mt-2 border-t border-line pt-2">
-          <p className="text-xs text-muted">{layer.name}</p>
+        <div className="mt-3 border-t border-line pt-2">
+          <p className="text-[11px] tracking-wide text-muted uppercase">{layer.name}</p>
           {value != null ? (
-            <p className="text-xs text-ink">
-              {formatNum(value)} {valuePhrase(layer.valueLabel)}
-            </p>
+            <p className="mt-1 text-sm tabular-nums text-ink">{formatMeasure(value, layer.valueLabel)}</p>
           ) : null}
+          <p className="text-xs text-muted">
+            {salesPhrase(layer.valueLabel) ?? layer.valueLabel}
+            {lines ? ` · ${lines.length} ${lines.length === 1 ? "account" : "accounts"}` : ""}
+          </p>
           {lines && top.length > 0 ? (
-            <ol className="mt-1">
+            <ul className="mt-2 space-y-1">
               {top.map((line) => (
-                <li key={`${line.name}-${line.zip}`} className="flex justify-between gap-2 text-xs text-ink">
-                  <span className="min-w-0 truncate">{line.name}</span>
+                <li key={`${line.name}-${line.zip}`} className="flex items-baseline justify-between gap-3 text-xs">
+                  <span className="min-w-0 text-ink">{prettyAccount(line.name)}</span>
                   <span className="shrink-0 tabular-nums text-muted">
-                    {line.value == null ? line.zip : formatNum(line.value)}
+                    {line.value == null ? line.zip : formatMeasure(line.value, layer.valueLabel)}
                   </span>
                 </li>
               ))}
-            </ol>
+            </ul>
           ) : null}
           {lines && lines.length > 5 ? (
-            <p className="mt-1 text-xs text-muted">{lines.length - 5} more are in the export.</p>
+            <p className="mt-1 text-xs text-muted">{lines.length - 5} more accounts are on the map.</p>
           ) : null}
           {lines ? (
             <button type="button" onClick={exportCounty} className="mt-2 text-xs text-accent">
@@ -862,7 +889,7 @@ function CountyBrief({
           ) : null}
         </div>
       ) : (
-        <p className="mt-2 text-xs text-muted">No accounts from {layer.name} in this county.</p>
+        <p className="mt-3 text-xs text-muted">No accounts from {layer.name} in this county.</p>
       )}
     </div>
   );
@@ -972,8 +999,8 @@ function LayerReadout({
         style={{ background: `linear-gradient(90deg, ${legendParts(scale, layer.ramp)})` }}
       />
       <div className="mt-1 flex justify-between text-xs tabular-nums text-ink">
-        <span>{formatNum(scale.min)}</span>
-        <span>{formatNum(scale.max)}</span>
+        <span>{formatMeasure(scale.min, layer.valueLabel)}</span>
+        <span>{formatMeasure(scale.max, layer.valueLabel)}</span>
       </div>
     </div>
   );

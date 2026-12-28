@@ -151,3 +151,18 @@ export function formatNum(value: number): string {
   const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(value);
 }
+
+export function formatMoney(value: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+}
+
+export function salesPhrase(label: string): string | null {
+  if (/^ly sales$/i.test(label)) return "last year";
+  if (/^cy sales$/i.test(label)) return "this year";
+  if (/sales/i.test(label)) return label.toLowerCase();
+  return null;
+}
+
+export function formatMeasure(value: number, label: string): string {
+  return salesPhrase(label) ? formatMoney(value) : formatNum(value);
+}
