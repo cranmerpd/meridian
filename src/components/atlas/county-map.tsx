@@ -15,7 +15,7 @@ import {
   unproject,
 } from "@/lib/atlas/geo";
 import { countyAt, countyBorders, countyShapes, ensureCountyShapes, territoryOutline, type CountyBorders, type CountyShape } from "@/lib/atlas/shapes";
-import { leaderShort, marketTeam } from "@/lib/atlas/market-team";
+import { leaderShort, marketTeam, type MarketPerson } from "@/lib/atlas/market-team";
 import { countyLabel } from "@/lib/atlas/join";
 import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
@@ -742,6 +742,27 @@ function GapSwitch({
   );
 }
 
+function valuePhrase(label: string): string {
+  if (/^ly sales$/i.test(label)) return "last year";
+  if (/^cy sales$/i.test(label)) return "this year";
+  return label.toLowerCase();
+}
+
+function roleGroups(people: MarketPerson[]): { role: string; names: string }[] {
+  const order: string[] = [];
+  const names = new Map<string, string[]>();
+  for (const person of people) {
+    const role = person.role || "Team";
+    const list = names.get(role);
+    if (list) list.push(person.name);
+    else {
+      names.set(role, [person.name]);
+      order.push(role);
+    }
+  }
+  return order.map((role) => ({ role, names: names.get(role)!.join(", ") }));
+}
+
 function CountyBrief({
   fips,
   layer,
@@ -776,35 +797,34 @@ function CountyBrief({
   }
   return (
     <div
-      className="absolute top-3 left-3 z-10 w-64 rounded-card border border-line bg-surface px-3 py-2 shadow-float"
+      className="absolute top-3 left-3 z-10 max-h-[min(32rem,calc(100%-1.5rem))] w-[min(18rem,calc(100%-1.5rem))] overflow-y-auto rounded-card border border-line bg-surface px-3 py-2 shadow-float"
       onPointerDown={(event) => event.stopPropagation()}
     >
       <p className="font-display text-sm text-ink">{countyLabel(place)}</p>
-      <p className="mt-0.5 text-xs text-muted">
-        {value == null ? "No rows in the coloring layer" : `${formatNum(value)} ${layer.valueLabel.toLowerCase()}`}
-        {market ? ` · ${market}` : inside ? "" : " · outside the markets"}
-      </p>
+      <p className="mt-0.5 text-xs text-muted">{market ?? (inside ? "Inside a market" : "Outside the markets")}</p>
       {team ? (
-        <div className="mt-2 max-h-44 overflow-y-auto border-t border-line pt-2">
-          {team.note ? <p className="text-xs text-muted">{team.note}</p> : null}
+        <div className="mt-2 border-t border-line pt-2">
+          <p className="text-xs text-muted">Who covers it</p>
+          {team.note ? <p className="mt-0.5 text-xs text-muted">{team.note}</p> : null}
           {team.leads.map((lead) => (
-            <div key={lead.name} className="mt-1.5 first:mt-0">
+            <div key={lead.name} className="mt-1.5">
               <p className="text-xs text-ink">
-                {lead.name}
+                {lead.email ? (
+                  <a href={`mailto:${lead.email}`} className="text-ink">
+                    {lead.name}
+                  </a>
+                ) : (
+                  lead.name
+                )}
                 {lead.role ? <span className="text-muted"> · {lead.role}</span> : null}
               </p>
-              {lead.missing ? <p className="text-xs text-muted">Not on the Dec 9 roster.</p> : null}
-              {lead.email ? <p className="truncate text-xs text-muted">{lead.email}</p> : null}
-              {lead.team.length > 0 ? (
-                <ul className="mt-1">
-                  {lead.team.map((person) => (
-                    <li key={person.email || person.name} title={person.email} className="truncate text-xs text-ink">
-                      {person.name}
-                      <span className="text-muted"> · {person.role}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              {lead.missing ? <p className="text-xs text-muted">Not on the current roster.</p> : null}
+              {roleGroups(lead.team).map((group) => (
+                <p key={group.role} className="mt-0.5 text-xs leading-snug text-ink">
+                  <span className="text-muted">{group.role} · </span>
+                  {group.names}
+                </p>
+              ))}
             </div>
           ))}
         </div>
@@ -812,25 +832,37 @@ function CountyBrief({
       {gap !== "all" && value != null && ((gap === "inside" && !inside) || (gap === "outside" && inside)) ? (
         <p className="mt-1 text-xs text-muted">Hidden by the market filter.</p>
       ) : null}
-      {lines && top.length > 0 ? (
-        <ol className="mt-2">
-          {top.map((line) => (
-            <li key={`${line.name}-${line.zip}`} className="flex justify-between gap-2 text-xs text-ink">
-              <span className="min-w-0 truncate">{line.name}</span>
-              <span className="shrink-0 tabular-nums text-muted">{line.value == null ? line.zip : formatNum(line.value)}</span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      {lines && lines.length > 5 ? (
-        <p className="mt-1 text-xs text-muted">{lines.length - 5} more are in the export.</p>
-      ) : null}
-      {lines ? (
-        <button type="button" onClick={exportCounty} className="mt-2 text-xs text-accent">
-          Export {lines.length.toLocaleString()} {lines.length === 1 ? "row" : "rows"}
-        </button>
+      {value != null || (lines && top.length > 0) ? (
+        <div className="mt-2 border-t border-line pt-2">
+          <p className="text-xs text-muted">{layer.name}</p>
+          {value != null ? (
+            <p className="text-xs text-ink">
+              {formatNum(value)} {valuePhrase(layer.valueLabel)}
+            </p>
+          ) : null}
+          {lines && top.length > 0 ? (
+            <ol className="mt-1">
+              {top.map((line) => (
+                <li key={`${line.name}-${line.zip}`} className="flex justify-between gap-2 text-xs text-ink">
+                  <span className="min-w-0 truncate">{line.name}</span>
+                  <span className="shrink-0 tabular-nums text-muted">
+                    {line.value == null ? line.zip : formatNum(line.value)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {lines && lines.length > 5 ? (
+            <p className="mt-1 text-xs text-muted">{lines.length - 5} more are in the export.</p>
+          ) : null}
+          {lines ? (
+            <button type="button" onClick={exportCounty} className="mt-2 text-xs text-accent">
+              Export {lines.length.toLocaleString()} {lines.length === 1 ? "account" : "accounts"}
+            </button>
+          ) : null}
+        </div>
       ) : (
-        <p className="mt-2 text-xs text-muted">Upload this sheet again to export the account names.</p>
+        <p className="mt-2 text-xs text-muted">No accounts from {layer.name} in this county.</p>
       )}
     </div>
   );
@@ -904,25 +936,25 @@ function LayerReadout({
     const color = layerColor(layer.name, layer.outlineColor);
     const counts = new Map<string, number>();
     for (const name of Object.values(layer.categories ?? {})) counts.set(name, (counts.get(name) ?? 0) + 1);
-    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const rows = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
     return (
-      <div className="pointer-events-none max-h-[28vh] overflow-hidden rounded-card border border-line bg-surface px-3 py-2 shadow-float sm:max-w-80">
+      <div className="pointer-events-none rounded-card border border-line bg-surface px-3 py-2 shadow-float sm:max-w-80">
         <p className="flex items-center gap-2 truncate text-xs text-muted">
           <span className="size-2.5 shrink-0 rounded-full border-2 bg-transparent" style={{ borderColor: color }} />
           {layer.name}
         </p>
-        <p className="mt-1 text-sm text-ink">{Object.keys(layer.values).length.toLocaleString()} counties outlined</p>
+        <p className="mt-1 text-sm text-ink">{Object.keys(layer.values).length.toLocaleString()} counties</p>
         {rows.length > 0 ? (
           <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
             {rows.map(([name, count]) => (
-              <li key={name} className="flex items-center gap-2 text-xs text-ink">
-                <span className="min-w-0 flex-1 truncate">
-                  {name}
-                  {leaderShort(name) ? <span className="text-muted"> · {leaderShort(name)}</span> : null}
-                </span>
-                <span className="tabular-nums text-muted">{count}</span>
-              </li>
-            ))}
+                <li key={name} className="flex items-baseline gap-2 text-xs text-ink">
+                  <span className="min-w-0 flex-1 truncate">
+                    {name}
+                    {leaderShort(name) ? <span className="text-muted"> · {leaderShort(name)}</span> : null}
+                  </span>
+                  <span className="tabular-nums text-muted">{count}</span>
+                </li>
+              ))}
           </ul>
         ) : null}
       </div>

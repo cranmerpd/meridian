@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { buildScale, formatNum, layerColor, PIN_COLORS, RAMPS, RAMP_IDS } from "@/lib/atlas/color";
-import { coveredSet, visibleValues } from "@/lib/atlas/gap";
+import { coveredSet, marketName, visibleValues } from "@/lib/atlas/gap";
 import { byFips, frameOn, placed } from "@/lib/atlas/geo";
 import { countyLabel } from "@/lib/atlas/join";
 import { COUNTY_TEMPLATE, downloadText, PIN_TEMPLATE } from "@/lib/atlas/parse";
@@ -317,7 +317,12 @@ export function SidePanel({ onClose }: { onClose?: () => void }) {
                     >
                       <span className="w-4 text-xs tabular-nums text-muted">{index + 1}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm text-ink">{countyLabel(entry.county)}</span>
+                        <span className="block truncate text-sm text-ink">
+                          {countyLabel(entry.county)}
+                          {marketName(layers, entry.fips) ? (
+                            <span className="text-muted"> · {marketName(layers, entry.fips)}</span>
+                          ) : null}
+                        </span>
                         {readingLayer.categories?.[entry.fips] ? (
                           <span className="block truncate text-xs text-muted">{readingLayer.categories[entry.fips]}</span>
                         ) : null}
