@@ -15,6 +15,7 @@ import {
   unproject,
 } from "@/lib/atlas/geo";
 import { countyAt, countyBorders, countyShapes, ensureCountyShapes, territoryOutline, type CountyBorders, type CountyShape } from "@/lib/atlas/shapes";
+import { leaderShort, marketTeam } from "@/lib/atlas/market-team";
 import { countyLabel } from "@/lib/atlas/join";
 import { downloadText } from "@/lib/atlas/parse";
 import { hasRoster, rosterFor } from "@/lib/atlas/roster";
@@ -304,9 +305,10 @@ export function CountyMap() {
       const category = layer.categories?.[county.fips];
       const detail = layer.details?.[county.fips];
       if (layer.colorBy === "category" && category) {
-        lines.push(`${layer.name} · ${category}`);
+        const who = layer.outline ? marketTeam(category)?.leads.map((lead) => lead.name).join(" · ") : "";
+        lines.push(who ? `${category} · ${who}` : `${layer.name} · ${category}`);
         if (detail) lines.push(detail);
-        else if (value != null) lines.push(`${formatNum(value)} ${layer.valueLabel.toLowerCase()}`);
+        else if (value != null && !layer.outline) lines.push(`${formatNum(value)} ${layer.valueLabel.toLowerCase()}`);
       } else if (detail && category) {
         lines.push(
           value == null
@@ -760,6 +762,7 @@ function CountyBrief({
   const ranked = [...(lines ?? [])].sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.name.localeCompare(b.name));
   const top = ranked.slice(0, 5);
   const value = layer.values[fips];
+  const team = marketTeam(market);
   function exportCounty() {
     if (!lines) return;
     const body = ["name,city,zip,value"];
@@ -781,6 +784,31 @@ function CountyBrief({
         {value == null ? "No rows in the coloring layer" : `${formatNum(value)} ${layer.valueLabel.toLowerCase()}`}
         {market ? ` · ${market}` : inside ? "" : " · outside the markets"}
       </p>
+      {team ? (
+        <div className="mt-2 max-h-44 overflow-y-auto border-t border-line pt-2">
+          {team.note ? <p className="text-xs text-muted">{team.note}</p> : null}
+          {team.leads.map((lead) => (
+            <div key={lead.name} className="mt-1.5 first:mt-0">
+              <p className="text-xs text-ink">
+                {lead.name}
+                {lead.role ? <span className="text-muted"> · {lead.role}</span> : null}
+              </p>
+              {lead.missing ? <p className="text-xs text-muted">Not on the Dec 9 roster.</p> : null}
+              {lead.email ? <p className="truncate text-xs text-muted">{lead.email}</p> : null}
+              {lead.team.length > 0 ? (
+                <ul className="mt-1">
+                  {lead.team.map((person) => (
+                    <li key={person.email || person.name} title={person.email} className="truncate text-xs text-ink">
+                      {person.name}
+                      <span className="text-muted"> · {person.role}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {gap !== "all" && value != null && ((gap === "inside" && !inside) || (gap === "outside" && inside)) ? (
         <p className="mt-1 text-xs text-muted">Hidden by the market filter.</p>
       ) : null}
@@ -888,7 +916,10 @@ function LayerReadout({
           <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
             {rows.map(([name, count]) => (
               <li key={name} className="flex items-center gap-2 text-xs text-ink">
-                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {name}
+                  {leaderShort(name) ? <span className="text-muted"> · {leaderShort(name)}</span> : null}
+                </span>
                 <span className="tabular-nums text-muted">{count}</span>
               </li>
             ))}
